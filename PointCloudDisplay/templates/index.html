@@ -223,7 +223,10 @@
       <div id="snrColorList"></div>
       <div class="btn-row" style="margin-top:6px;">
         <button id="snrResetDefault" style="flex:1;">恢复默认</button>
+        <button id="snrExport" style="flex:1;">导出配置</button>
+        <button id="snrImport" style="flex:1;">导入配置</button>
       </div>
+      <input type="file" id="snrFileInput" accept=".json" style="display:none;">
       <div class="btn-row">
         <button id="snrCancel">取消</button>
         <button id="snrApply" class="primary">应用</button>
@@ -554,6 +557,53 @@
       if (e.target === e.currentTarget) {
         document.getElementById('snrOverlay').classList.remove('show');
       }
+    });
+
+    // 导出 SNR 配置
+    document.getElementById('snrExport').addEventListener('click', () => {
+      const conf = tempSnrStops.map(s => ({ snr: s.snr, rgb: s.rgb.map(v => Math.round(v * 255)) }));
+      const json = JSON.stringify(conf, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'snr_colors.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+
+    // 导入 SNR 配置
+    document.getElementById('snrImport').addEventListener('click', () => {
+      document.getElementById('snrFileInput').click();
+    });
+    document.getElementById('snrFileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const conf = JSON.parse(ev.target.result);
+          if (!Array.isArray(conf) || conf.length < 5) {
+            alert('配置文件无效：至少需要 5 段颜色配置');
+            return;
+          }
+          tempSnrStops = conf.map(c => ({
+            snr: typeof c.snr === 'number' ? c.snr : 0,
+            rgb: (Array.isArray(c.rgb) && c.rgb.length === 3)
+              ? c.rgb.map(v => Math.max(0, Math.min(1, v / 255)))
+              : [0, 0.5, 1],
+          }));
+          tempSnrCount = tempSnrStops.length;
+          document.getElementById('snrCount').value = tempSnrCount;
+          renderSnrColorList();
+        } catch {
+          alert('配置文件格式错误');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';  // 清空以允许重复选择同一文件
     });
     document.getElementById('modeToggleBtn').addEventListener('click', () => {
       if (demoStarted) {
