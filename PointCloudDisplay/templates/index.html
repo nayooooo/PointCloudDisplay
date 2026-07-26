@@ -26,8 +26,8 @@
     }
     #controls button:hover { background: rgba(255,255,255,0.2); }
     #modeBadge {
-      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10;
-      padding: 8px 24px; border-radius: 4px; font-size: 18px; font-weight: bold;
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+      padding: 6px 24px; border-radius: 4px; font-size: 16px; font-weight: bold;
       pointer-events: none; display: none;
     }
     #modeBadge.demo { display: block; background: rgba(255, 193, 7, 0.85); color: #222; }
@@ -55,6 +55,10 @@
     <div class="color-wrap">
       <label>地面辅色</label>
       <input type="color" id="gridColorSub" value="#222222">
+    </div>
+    <div class="color-wrap">
+      <label>地面底色</label>
+      <input type="color" id="planeColor" value="#0a0a0a">
     </div>
     <button id="modeToggleBtn">切换演示模式</button>
   </div>
@@ -95,7 +99,7 @@
     const SNAP_STRENGTH = 0.18;
     const SNAP_RANGE = 0.22;
 
-    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup, gridObject;
+    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup, gridObject, groundPlane;
     let pointsObject = null;
     const pointsMaterial = new THREE.PointsMaterial({
       size: 0.05,
@@ -316,6 +320,9 @@
       gridSubColor = e.target.value;
       rebuildGrid();
     });
+    document.getElementById('planeColor').addEventListener('input', (e) => {
+      if (groundPlane) groundPlane.material.color.set(e.target.value);
+    });
 
     function setStatus(text) {
       document.getElementById('status').textContent = text;
@@ -432,6 +439,16 @@
 
       gridObject = new THREE.GridHelper(40, 40, 0x444444, 0x222222);
       scene.add(gridObject);
+
+      // XZ 地面平面（半透明底色）
+      const planeGeom = new THREE.PlaneGeometry(40, 40);
+      const planeMat = new THREE.MeshLambertMaterial({
+        color: 0x0a0a0a, side: THREE.DoubleSide, transparent: true, opacity: 0.7, depthWrite: false,
+      });
+      groundPlane = new THREE.Mesh(planeGeom, planeMat);
+      groundPlane.rotation.x = -Math.PI / 2;
+      groundPlane.position.y = 0.001;
+      scene.add(groundPlane);
       scene.add(new THREE.AxesHelper(3));
 
       pointsGroup = new THREE.Group();
