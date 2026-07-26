@@ -44,7 +44,7 @@
     <label><input type="checkbox" id="showArrows"> 显示速度箭头</label>
     <label><input type="checkbox" id="showSnr"> 显示 SNR 颜色</label>
     <label><input type="checkbox" id="showAxisLabels"> 显示坐标轴名称</label>
-    <label><input type="checkbox" id="showYGrid"> 显示 Y 轴网格</label>
+    <label><input type="checkbox" id="showYGrid"> 显示 XY 网格</label>
     <div class="slider-wrap">
       <div class="slider-label"><span>速度比例尺</span><span id="velocityScaleVal">2.0</span></div>
       <input type="range" id="velocityScale" min="0" max="10" step="0.25" value="2.0">
@@ -54,7 +54,7 @@
       <input type="number" id="gridSpacing" min="0.05" step="0.05" value="1.0" style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
     </div>
     <div class="slider-wrap">
-      <div class="slider-label"><span>Y 网格间距 (m)</span></div>
+      <div class="slider-label"><span>XY 网格间距 (m)</span></div>
       <input type="number" id="yGridSpacing" min="0.05" step="0.05" value="1.0" style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
     </div>
     <div class="color-wrap">
@@ -110,8 +110,8 @@
 
     let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup, gridObject, groundPlane, yGridObject;
     let gridSpacing = 1.0;     // XZ 网格间距
-    let yGridSpacing = 1.0;    // Y 轴网格间距
-    let showYGrid = false;     // Y 轴网格显示
+    let yGridSpacing = 1.0;    // XY 网格间距
+    let showYGrid = false;     // XY 网格显示
     let pointsObject = null;
     const pointsMaterial = new THREE.PointsMaterial({
       size: 0.05,
@@ -488,7 +488,7 @@
       groundPlane.position.y = 0.001;
       scene.add(groundPlane);
 
-      // Y 轴网格（默认隐藏）
+      // XY 网格（默认隐藏）
       const yDivs = Math.max(1, Math.round(40 / yGridSpacing));
       yGridObject = new THREE.GridHelper(40, yDivs, 0x4a6070, 0x2a3a45);
       yGridObject.rotation.x = Math.PI / 2;
