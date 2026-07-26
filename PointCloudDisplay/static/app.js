@@ -528,11 +528,15 @@ document.getElementById('clusterEps').addEventListener('input', (e) => {
   document.getElementById('clusterEpsVal').textContent = clusterEps.toFixed(1);
   if (showCluster && latestData) updateScene(latestData);
 });
-document.getElementById('clusterMinPts').addEventListener('input', (e) => {
-  clusterMinPts = parseInt(e.target.value);
-  document.getElementById('clusterMinPtsVal').textContent = clusterMinPts;
-  if (showCluster && latestData) updateScene(latestData);
-});
+    document.getElementById('clusterMinPts').addEventListener('input', (e) => {
+      clusterMinPts = parseInt(e.target.value);
+      document.getElementById('clusterMinPtsVal').textContent = clusterMinPts;
+      if (showCluster && latestData) updateScene(latestData);
+    });
+    document.getElementById('clusterColor').addEventListener('input', (e) => {
+      clusterColor = parseInt(e.target.value.slice(1), 16);
+      if (showCluster && latestData) updateScene(latestData);
+    });
 
 function setStatus(text) {
   document.getElementById('status').textContent = text;
@@ -926,22 +930,14 @@ function updateScene(data) {
     const clustered = new Set();
     result.clusters.forEach(c => c.forEach(idx => clustered.add(idx)));
     const filteredPts = pts.filter((_, i) => clustered.has(i));
-    // 为每个聚类画包围盒（颜色基于质心位置，前后帧稳定）
-    const colors = [0xff4444, 0x44ff44, 0x4488ff, 0xffaa00, 0xff44ff, 0x44ffff, 0xffff44, 0xff88aa];
+    // 为每个聚类画包围盒（统一颜色）
     result.clusters.forEach((cluster) => {
       const box = new THREE.Box3();
-      let cx = 0, cy = 0, cz = 0;
-      cluster.forEach(idx => {
-        const p = pts[idx];
-        box.expandByPoint(new THREE.Vector3(p.x, p.y, p.z));
-        cx += p.x; cy += p.y; cz += p.z;
-      });
+      cluster.forEach(idx => box.expandByPoint(
+        new THREE.Vector3(pts[idx].x, pts[idx].y, pts[idx].z)
+      ));
       if (box.isEmpty()) return;
-      cx /= cluster.length; cy /= cluster.length; cz /= cluster.length;
-      // 质心坐标哈希 → 稳定颜色索引
-      const hash = Math.abs(Math.round(cx * 10) * 31 + Math.round(cy * 10) * 17 + Math.round(cz * 10) * 7);
-      const color = colors[hash % colors.length];
-      const helper = new THREE.Box3Helper(box, color);
+      const helper = new THREE.Box3Helper(box, clusterColor);
       clusterGroup.add(helper);
     });
     // 用过滤后的点云替换显示
