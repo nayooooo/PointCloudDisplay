@@ -221,6 +221,9 @@
         <input type="number" id="snrCount" min="5" value="5" step="1">
       </div>
       <div id="snrColorList"></div>
+      <div class="btn-row" style="margin-top:6px;">
+        <button id="snrResetDefault" style="flex:1;">恢复默认</button>
+      </div>
       <div class="btn-row">
         <button id="snrCancel">取消</button>
         <button id="snrApply" class="primary">应用</button>
@@ -270,10 +273,15 @@
     });
     const lookAtTarget = new THREE.Vector3(0, 0, 0);
 
-    // SNR 颜色配置（默认 5 色阶：蓝→青→绿→黄→红）
-    let snrColors = [
-      [0, 0, 1], [0, 1, 1], [0, 1, 0], [1, 1, 0], [1, 0, 0]
+    // SNR 颜色配置：每段 {snr: 阈值, rgb: [r,g,b]}
+    const SNR_DEFAULTS = [
+      { snr: 0,  rgb: [0, 0, 1] },
+      { snr: 10, rgb: [0, 1, 1] },
+      { snr: 20, rgb: [0, 1, 0] },
+      { snr: 30, rgb: [1, 1, 0] },
+      { snr: 40, rgb: [1, 0, 0] },
     ];
+    let snrStops = SNR_DEFAULTS.map(s => ({ snr: s.snr, rgb: [...s.rgb] }));
 
     function startDemo() {
       if (demoStarted) return;
@@ -452,8 +460,8 @@
     });
 
     // SNR 颜色配置弹窗
-    let tempSnrColors = [...snrColors];  // 编辑中的临时副本
-    let tempSnrCount = snrColors.length;
+    let tempSnrStops = [];      // [{snr, rgb}]
+    let tempSnrCount = SNR_DEFAULTS.length;
 
     function rgbToHex(rgb) {
       return '#' + rgb.map(v => {
@@ -471,32 +479,42 @@
       const list = document.getElementById('snrColorList');
       list.innerHTML = '';
       for (let i = 0; i < tempSnrCount; i++) {
-        if (!tempSnrColors[i]) tempSnrColors[i] = [0, 0.5, 1];
-        const hex = rgbToHex(tempSnrColors[i]);
+        if (!tempSnrStops[i]) tempSnrStops[i] = { snr: i * 10, rgb: [0, 0.5, 1] };
+        const stop = tempSnrStops[i];
+        const hex = rgbToHex(stop.rgb);
         const row = document.createElement('div');
         row.className = 'row';
         row.innerHTML = `
-          <label>${i + 1}</label>
+          <span style="color:#888;font-size:12px;">${i + 1}</span>
+          <label style="width:auto;">SNR</label>
+          <input type="number" value="${stop.snr}" data-idx="${i}" class="snr-val"
+            style="width:60px;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 4px;font-size:13px;" step="1">
           <input type="color" value="${hex}" data-idx="${i}" class="snr-color-pick">
           <span class="color-hex">${hex}</span>
         `;
         list.appendChild(row);
       }
-      // 绑定颜色选择事件
+      list.querySelectorAll('.snr-val').forEach(input => {
+        input.addEventListener('input', (e) => {
+          const idx = parseInt(e.target.dataset.idx);
+          const v = parseInt(e.target.value);
+          if (!isNaN(v)) tempSnrStops[idx].snr = v;
+        });
+      });
       list.querySelectorAll('.snr-color-pick').forEach(input => {
         input.addEventListener('input', (e) => {
           const idx = parseInt(e.target.dataset.idx);
           const hex = e.target.value;
           const rgb = hexToRgb(hex);
-          tempSnrColors[idx] = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
+          tempSnrStops[idx].rgb = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
           e.target.parentElement.querySelector('.color-hex').textContent = hex;
         });
       });
     }
 
     document.getElementById('snrConfigBtn').addEventListener('click', () => {
-      tempSnrColors = snrColors.map(c => [...c]);
-      tempSnrCount = snrColors.length;
+      tempSnrStops = snrStops.map(s => ({ snr: s.snr, rgb: [...s.rgb] }));
+      tempSnrCount = tempSnrStops.length;
       document.getElementById('snrCount').value = tempSnrCount;
       renderSnrColorList();
       document.getElementById('snrOverlay').classList.add('show');
@@ -507,12 +525,18 @@
       if (isNaN(n) || n < 5) { n = 5; e.target.value = '5'; }
       if (n > 20) { n = 20; e.target.value = '20'; }
       tempSnrCount = n;
-      // 保留已有颜色，新增的用默认值
-      while (tempSnrColors.length < tempSnrCount) {
-        const t = tempSnrColors.length / Math.max(1, tempSnrCount - 1);
-        tempSnrColors.push([t, 0.5, 1 - t]);  // 默认蓝到红
+      while (tempSnrStops.length < tempSnrCount) {
+        const idx = tempSnrStops.length;
+        tempSnrStops.push({ snr: idx * 10, rgb: [idx / (n - 1 || 1), 0.5, 1 - idx / (n - 1 || 1)] });
       }
-      tempSnrColors.length = tempSnrCount;
+      tempSnrStops.length = tempSnrCount;
+      renderSnrColorList();
+    });
+
+    document.getElementById('snrResetDefault').addEventListener('click', () => {
+      tempSnrCount = SNR_DEFAULTS.length;
+      document.getElementById('snrCount').value = tempSnrCount;
+      tempSnrStops = SNR_DEFAULTS.map(s => ({ snr: s.snr, rgb: [...s.rgb] }));
       renderSnrColorList();
     });
 
@@ -521,13 +545,13 @@
     });
 
     document.getElementById('snrApply').addEventListener('click', () => {
-      snrColors = tempSnrColors.map(c => [...c]);
+      snrStops = tempSnrStops.map(s => ({ snr: s.snr, rgb: [...s.rgb] }));
       document.getElementById('snrOverlay').classList.remove('show');
-      if (latestData) updateScene(latestData);  // 立即重绘
+      if (latestData) updateScene(latestData);
     });
 
     document.getElementById('snrOverlay').addEventListener('click', (e) => {
-      if (e.target === e.currentTarget) {  // 点击遮罩空白处关闭
+      if (e.target === e.currentTarget) {
         document.getElementById('snrOverlay').classList.remove('show');
       }
     });
@@ -668,18 +692,29 @@
 
     function snrColor(snr, min, max) {
       if (!showSnr) return new THREE.Color(0x00aaff);
-      const t = (max === min) ? 0.5 : Math.max(0, Math.min(1, (snr - min) / (max - min)));
-      const stops = snrColors;
-      const pos = t * (stops.length - 1);
-      const i = Math.floor(pos);
-      const f = pos - i;
-      const a = stops[Math.min(i, stops.length - 1)];
-      const b = stops[Math.min(i + 1, stops.length - 1)];
-      return new THREE.Color(
-        a[0] + (b[0] - a[0]) * f,
-        a[1] + (b[1] - a[1]) * f,
-        a[2] + (b[2] - a[2]) * f,
-      );
+      const stops = snrStops;
+      if (stops.length === 0) return new THREE.Color(0x00aaff);
+      // 低于第一段阈值 → 用第一个颜色
+      if (snr <= stops[0].snr) return new THREE.Color(stops[0].rgb[0], stops[0].rgb[1], stops[0].rgb[2]);
+      // 高于最后阈值 → 用最后一个颜色
+      if (snr >= stops[stops.length - 1].snr) {
+        const last = stops[stops.length - 1];
+        return new THREE.Color(last.rgb[0], last.rgb[1], last.rgb[2]);
+      }
+      // 在中间 → 线性插值
+      for (let i = 0; i < stops.length - 1; i++) {
+        if (snr >= stops[i].snr && snr <= stops[i + 1].snr) {
+          const range = stops[i + 1].snr - stops[i].snr || 1;
+          const t = (snr - stops[i].snr) / range;
+          const a = stops[i].rgb, b = stops[i + 1].rgb;
+          return new THREE.Color(
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t,
+          );
+        }
+      }
+      return new THREE.Color(0x00aaff);
     }
 
     function makeAxisLabel(text, color) {
@@ -893,12 +928,6 @@
         return;
       }
 
-      let minSnr = Infinity, maxSnr = -Infinity;
-      pts.forEach((p) => {
-        minSnr = Math.min(minSnr, p.snr);
-        maxSnr = Math.max(maxSnr, p.snr);
-      });
-
       // 复用或重建 Points 对象
       if (!pointsObject || pointsObject.geometry.attributes.position.count !== pts.length) {
         if (pointsObject) {
@@ -917,7 +946,7 @@
       const c = new THREE.Color();
       pts.forEach((p, i) => {
         posAttr.setXYZ(i, p.x, p.y, p.z);
-        c.copy(snrColor(p.snr, minSnr, maxSnr));
+        c.copy(snrColor(p.snr));
         colAttr.setXYZ(i, c.r, c.g, c.b);
       });
       posAttr.needsUpdate = true;
