@@ -16,6 +16,22 @@
     #controls .slider-wrap { margin: 8px 0; }
     #controls .slider-wrap input { width: 100%; }
     #controls .slider-wrap .slider-label { display: flex; justify-content: space-between; font-size: 12px; color: #ccc; }
+    #controls .color-wrap { margin: 8px 0; display: flex; align-items: center; gap: 8px; }
+    #controls .color-wrap label { font-size: 12px; color: #ccc; margin: 0; white-space: nowrap; }
+    #controls .color-wrap input[type=color] { width: 24px; height: 24px; border: none; cursor: pointer; background: none; padding: 0; }
+    #controls button {
+      display: block; width: 100%; margin-top: 12px; padding: 6px 10px;
+      border: 1px solid #666; border-radius: 4px; background: rgba(255,255,255,0.1);
+      color: #eee; cursor: pointer; font-size: 13px;
+    }
+    #controls button:hover { background: rgba(255,255,255,0.2); }
+    #modeBadge {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10;
+      padding: 8px 24px; border-radius: 4px; font-size: 18px; font-weight: bold;
+      pointer-events: none; display: none;
+    }
+    #modeBadge.demo { display: block; background: rgba(255, 193, 7, 0.85); color: #222; }
+    #modeBadge.realtime { display: block; background: rgba(76, 175, 80, 0.85); color: #fff; }
     #info {
       position: absolute; top: 12px; right: 12px; z-index: 10;
       background: rgba(0, 0, 0, 0.6); padding: 10px 14px; border-radius: 6px;
@@ -32,10 +48,21 @@
       <div class="slider-label"><span>速度比例尺</span><span id="velocityScaleVal">2.0</span></div>
       <input type="range" id="velocityScale" min="0" max="10" step="0.25" value="2.0">
     </div>
+    <div class="color-wrap">
+      <label>地面主色</label>
+      <input type="color" id="gridColorMain" value="#444444">
+    </div>
+    <div class="color-wrap">
+      <label>地面辅色</label>
+      <input type="color" id="gridColorSub" value="#222222">
+    </div>
+    <button id="modeToggleBtn">切换演示模式</button>
   </div>
+  <div id="modeBadge"></div>
   <div id="info">
     <div>状态: <span id="status">连接中...</span></div>
-    <div>模式: <span id="mode">-</span></div>
+    <div>坐标: <span id="mode">-</span></div>
+    <div>数据: <span id="dataSource">-</span></div>
     <div>点数: <span id="count">0</span></div>
   </div>
   <div id="canvas"></div>
@@ -61,8 +88,14 @@
     let demoInterval = null;
     let demoStarted = false;
     let demoTime = 0;
+    let forceDemo = false;       // 用户手动强制演示模式
+    let isRealData = false;      // 当前是否接收实时数据
 
-    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup;
+    // 吸附配置
+    const SNAP_STRENGTH = 0.18;
+    const SNAP_RANGE = 0.22;
+
+    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup, gridObject;
     let pointsObject = null;
     const pointsMaterial = new THREE.PointsMaterial({
       size: 0.05,
@@ -74,11 +107,13 @@
     function startDemo() {
       if (demoStarted) return;
       demoStarted = true;
+      isRealData = false;
       if (!config) {
         config = defaultConfig;
         document.getElementById('mode').textContent = config.coord_mode;
       }
       setStatus('演示模式：8 字行走');
+      updateModeUI();
       const sendMock = () => updateScene(generateMockData());
       sendMock();
       demoInterval = setInterval(sendMock, 50);  // 20 Hz
@@ -92,24 +127,42 @@
       demoStarted = false;
     }
 
+    function updateModeUI() {
+      const badge = document.getElementById('modeBadge');
+      const btn = document.getElementById('modeToggleBtn');
+      const ds = document.getElementById('dataSource');
+      badge.className = '';
+      if (demoStarted) {
+        badge.textContent = forceDemo ? '演示模式（手动）' : '演示模式（离线）';
+        badge.className = 'demo';
+        ds.textContent = '演示数据';
+        btn.textContent = '返回实时数据';
+      } else {
+        badge.textContent = '';
+        badge.className = '';
+        ds.textContent = isRealData ? '实时数据' : '等待数据';
+        btn.textContent = '切换演示模式';
+      }
+    }
+
     function randn() {
       // 近似标准正态分布
       return (Math.random() + Math.random() + Math.random() - 1.5) / 0.5;
     }
 
-    function generateMockData() {
+      function generateMockData() {
       demoTime += 0.01;
       const a = 2.5;
       const b = 1.2;
       const y0 = 3.5;
-      const z0 = 1.5;
+      const z0 = 1.25 + 0.12 * Math.sin(demoTime * 2);  // 脚踩地面 + 走路起伏
       const t = demoTime;
 
       function personPos(time) {
         return {
           x: a * Math.sin(time),
-          y: y0 + b * Math.sin(time) * Math.cos(time),
-          z: z0 + 0.06 * Math.sin(time * 4),
+          y: z0,                                        // 高度沿 Y 轴
+          z: y0 + b * Math.sin(time) * Math.cos(time),  // 8 字走在 XZ 地面
         };
       }
 
@@ -124,8 +177,9 @@
 
       function pushSpherical(x, y, z, vx, vy, vz, snr) {
         const r = Math.sqrt(x * x + y * y + z * z);
-        const az = Math.atan2(y, x) * 180 / Math.PI;
-        const el = Math.atan2(z, Math.sqrt(x * x + y * y)) * 180 / Math.PI;
+        const groundR = Math.sqrt(x * x + z * z);
+        const az = Math.atan2(z, x) * 180 / Math.PI;           // XZ 地面方位角
+        const el = Math.atan2(y, groundR) * 180 / Math.PI;     // 仰角（Y 轴高度）
         points.push({
           range_or_x: r,
           azimath_or_y: az,
@@ -140,28 +194,28 @@
       function addCluster(count, cx, cy, cz, sx, sy, sz, baseSnr) {
         for (let i = 0; i < count; i++) {
           const x = p0.x + cx + randn() * sx;
-          const y = p0.y + cy + randn() * sy;
-          const z = Math.max(0.05, p0.z + cz + randn() * sz);
+          const y = Math.max(0.01, p0.y + cy + randn() * sy);   // Y 朝上，不穿地
+          const z = p0.z + cz + randn() * sz;
           pushSpherical(
             x, y, z,
             baseVx + (Math.random() - 0.5) * 0.1,
-            baseVy + (Math.random() - 0.5) * 0.1,
-            baseVz + (Math.random() - 0.5) * 0.05,
+            baseVy + (Math.random() - 0.5) * 0.05,
+            baseVz + (Math.random() - 0.5) * 0.1,
             Math.max(0, baseSnr + (Math.random() - 0.5) * 6),
           );
         }
       }
 
       // 躯干
-      addCluster(18, 0,    0,    0,    0.22, 0.15, 0.35, 32);
+      addCluster(18, 0,    0,    0,    0.22, 0.35, 0.15, 32);
       // 头部
-      addCluster(10, 0,    0,    0.45, 0.12, 0.12, 0.14, 28);
+      addCluster(10, 0,    0.45, 0,    0.12, 0.14, 0.12, 28);
       // 双臂
-      addCluster(8,  0.35, 0,    0.05, 0.08, 0.08, 0.45, 22);
-      addCluster(8,  -0.35, 0,   0.05, 0.08, 0.08, 0.45, 22);
+      addCluster(8,  0.35, 0.05, 0,    0.08, 0.45, 0.08, 22);
+      addCluster(8,  -0.35, 0.05, 0,   0.08, 0.45, 0.08, 22);
       // 双腿
-      addCluster(8,  0.15, 0,    -0.75, 0.10, 0.10, 0.50, 18);
-      addCluster(8,  -0.15, 0,   -0.75, 0.10, 0.10, 0.50, 18);
+      addCluster(8,  0.15, -0.75, 0,   0.10, 0.50, 0.10, 18);
+      addCluster(8,  -0.15, -0.75, 0,  0.10, 0.50, 0.10, 18);
 
       // 杂点：集中在人体附近，SNR 较低
       addCluster(12, 0, 0, 0, 0.9, 0.9, 0.9, 8);
@@ -176,12 +230,14 @@
       }
       socket = io();
       socket.on('connect', () => {
+        if (forceDemo) return;  // 用户手动切到演示，忽略连接事件
         stopDemo();
         setStatus('已连接，等待数据...');
       });
       socket.on('disconnect', () => {
         setStatus('连接断开');
-        startDemo();
+        if (!forceDemo) startDemo();
+        updateModeUI();
       });
       socket.on('config', (cfg) => {
         config = cfg;
@@ -195,11 +251,14 @@
         }
       });
       socket.on('data', (data) => {
+        if (forceDemo) return;  // 演示模式中，忽略实时数据
+        isRealData = true;
         latestData = data;
         updateScene(data);
+        updateModeUI();
       });
       setTimeout(() => {
-        if (!socket.connected) startDemo();
+        if (!socket.connected && !forceDemo) startDemo();
       }, 1500);
     }
 
@@ -219,6 +278,43 @@
       velocityScale = parseFloat(e.target.value);
       document.getElementById('velocityScaleVal').textContent = velocityScale.toFixed(2);
       if (latestData) updateScene(latestData);
+    });
+
+    // 模式切换按钮
+    document.getElementById('modeToggleBtn').addEventListener('click', () => {
+      if (demoStarted) {
+        // 当前演示 → 切回实时
+        forceDemo = false;
+        stopDemo();
+        isRealData = false;
+        if (socket && socket.connected) {
+          setStatus('已连接，等待数据...');
+        } else {
+          setStatus('等待连接...');
+        }
+      } else {
+        // 当前实时 → 切到演示
+        forceDemo = true;
+        startDemo();
+      }
+      updateModeUI();
+    });
+
+    // 地面颜色
+    let gridMainColor = '#444444';
+    let gridSubColor = '#222222';
+    function rebuildGrid() {
+      if (gridObject) scene.remove(gridObject);
+      gridObject = new THREE.GridHelper(40, 40, gridMainColor, gridSubColor);
+      scene.add(gridObject);
+    }
+    document.getElementById('gridColorMain').addEventListener('input', (e) => {
+      gridMainColor = e.target.value;
+      rebuildGrid();
+    });
+    document.getElementById('gridColorSub').addEventListener('input', (e) => {
+      gridSubColor = e.target.value;
+      rebuildGrid();
     });
 
     function setStatus(text) {
@@ -262,8 +358,8 @@
           const az = toRad(p.azimath_or_y || 0);
           const el = toRad(p.elevation_or_z || 0);
           x = r * Math.cos(el) * Math.cos(az);
-          y = r * Math.cos(el) * Math.sin(az);
-          z = r * Math.sin(el);
+          z = r * Math.cos(el) * Math.sin(az);   // 地面投影在 XZ 平面
+          y = r * Math.sin(el);                  // 高度沿 Y 轴
         } else {
           x = p.range_or_x || 0;
           y = p.azimath_or_y || 0;
@@ -334,8 +430,8 @@
       dir.position.set(10, 20, 10);
       scene.add(dir);
 
-      const grid = new THREE.GridHelper(40, 40, 0x444444, 0x222222);
-      scene.add(grid);
+      gridObject = new THREE.GridHelper(40, 40, 0x444444, 0x222222);
+      scene.add(gridObject);
       scene.add(new THREE.AxesHelper(3));
 
       pointsGroup = new THREE.Group();
@@ -359,23 +455,83 @@
       animate();
     }
 
+    function snapAngle(value, snapPoints) {
+      // 找最近的吸附点，在范围内则柔和拉近
+      let best = null;
+      let bestDist = Infinity;
+      for (const pt of snapPoints) {
+        const d = Math.abs(value - pt);
+        if (d < bestDist) { bestDist = d; best = pt; }
+      }
+      if (bestDist < SNAP_RANGE) {
+        const t = 1 - bestDist / SNAP_RANGE;          // 0(边缘) ~ 1(正中)
+        const pull = SNAP_STRENGTH * t * t;            // 越近吸力越大（平方曲线）
+        return value + (best - value) * pull;
+      }
+      return value;
+    }
+
     function setupOrbit(dom) {
-      let dragging = false;
+      let rotating = false;
+      let panning = false;
       let lastX = 0, lastY = 0;
-      dom.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
-      window.addEventListener('mouseup', () => { dragging = false; });
+
+      dom.addEventListener('mousedown', (e) => {
+        if (e.button === 0) {        // 左键 → 旋转
+          rotating = true;
+        } else if (e.button === 1) { // 中键 → 平移
+          e.preventDefault();
+          panning = true;
+        }
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+
+      dom.addEventListener('auxclick', (e) => e.preventDefault());
+
+      window.addEventListener('mouseup', () => {
+        rotating = false;
+        panning = false;
+      });
+
       dom.addEventListener('mousemove', (e) => {
-        if (!dragging) return;
+        if (!rotating && !panning) return;
         const dx = e.clientX - lastX;
         const dy = e.clientY - lastY;
         lastX = e.clientX;
         lastY = e.clientY;
-        cameraSpherical.theta -= dx * 0.008;
-        cameraSpherical.phi -= dy * 0.008;
-        cameraSpherical.phi = Math.max(0.02, Math.min(Math.PI - 0.02, cameraSpherical.phi));
-        camera.position.setFromSpherical(cameraSpherical);
-        camera.lookAt(lookAtTarget);
+
+        if (rotating) {
+          const flip = cameraSpherical.phi < Math.PI / 2 ? -1 : 1;  // theta 半球统一
+          cameraSpherical.theta -= dx * 0.008 * flip;
+          cameraSpherical.phi   -= dy * 0.008;
+
+          // phi 吸附：0(PI) = XZ顶/底视图, PI/2 = 侧视图
+          cameraSpherical.phi = snapAngle(cameraSpherical.phi, [0, Math.PI / 2, Math.PI]);
+          cameraSpherical.phi = Math.max(0.001, Math.min(Math.PI - 0.001, cameraSpherical.phi));
+
+          // theta 吸附：仅在接近侧视图(phi≈PI/2)时生效
+          // 0/PI → XY平面正视, PI/2/3PI/2 → YZ平面侧视
+          if (Math.abs(cameraSpherical.phi - Math.PI / 2) < SNAP_RANGE) {
+            cameraSpherical.theta = snapAngle(cameraSpherical.theta, [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]);
+          }
+
+          camera.position.setFromSpherical(cameraSpherical);
+          camera.lookAt(lookAtTarget);
+        } else if (panning) {
+          const dist = camera.position.distanceTo(lookAtTarget);
+          const forward = new THREE.Vector3().copy(lookAtTarget).sub(camera.position).normalize();
+          const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+          const up    = new THREE.Vector3().crossVectors(right, forward).normalize();
+          const factor = dist * 0.002;
+          const offset = new THREE.Vector3()
+            .addScaledVector(right, -dx * factor)
+            .addScaledVector(up,     dy * factor);
+          lookAtTarget.add(offset);
+          camera.position.add(offset);
+        }
       });
+
       dom.addEventListener('wheel', (e) => {
         cameraSpherical.radius *= e.deltaY > 0 ? 1.08 : 0.92;
         cameraSpherical.radius = Math.max(0.1, cameraSpherical.radius);
@@ -398,7 +554,11 @@
     function updateScene(data) {
       const pts = parsePoints(data);
       document.getElementById('count').textContent = pts.length;
-      setStatus('接收数据中');
+      if (!demoStarted) {
+        isRealData = true;
+        setStatus('接收数据中');
+        updateModeUI();
+      }
 
       // 清除旧箭头
       while (arrowsGroup.children.length) arrowsGroup.remove(arrowsGroup.children[0]);
