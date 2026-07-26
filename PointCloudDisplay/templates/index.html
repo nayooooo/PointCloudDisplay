@@ -273,6 +273,7 @@
     let demoStarted = false;
     let demoTime = 0;
     let demoPersonCount = 1;   // 演示人数
+    const demoBases = [];       // 每人持久状态（跨帧保留）
     let forceDemo = false;       // 用户手动强制演示模式
     let isRealData = false;      // 当前是否接收实时数据
 
@@ -359,25 +360,30 @@
       demoTime += 0.01;
       const t = demoTime;
       const points = [];
-      const personBases = [];
 
-      function getOrCreateBase(idx) {
-        if (!personBases[idx]) {
-          const r = idx === 0 ? 0 : 2 + Math.random() * 6;
-          const angle = Math.random() * Math.PI * 2;
-          personBases[idx] = {
-            cx: idx === 0 ? 0 : Math.cos(angle) * r,
-            cz: idx === 0 ? 3.5 : Math.sin(angle) * r + 3.5,
-            a: 2 + Math.random() * 2,
-            b: 0.8 + Math.random() * 1.2,
-            phase: Math.random() * Math.PI * 2,
-          };
-        }
-        return personBases[idx];
+      // 同步人数：增→顺序生成，减→随机移除附加人（保留索引0）
+      while (demoBases.length < demoPersonCount) {
+        const idx = demoBases.length;
+        const r = idx === 0 ? 0 : 2 + Math.random() * 6;
+        const angle = Math.random() * Math.PI * 2;
+        demoBases.push({
+          cx: idx === 0 ? 0 : Math.cos(angle) * r,
+          cz: idx === 0 ? 3.5 : Math.sin(angle) * r + 3.5,
+          a: 2 + Math.random() * 2,
+          b: 0.8 + Math.random() * 1.2,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+      while (demoBases.length > demoPersonCount) {
+        // 随机移除一个非0索引的人
+        const pool = [];
+        for (let i = 1; i < demoBases.length; i++) pool.push(i);
+        const remove = pool[Math.floor(Math.random() * pool.length)];
+        demoBases.splice(remove, 1);
       }
 
       function personPos(idx, time) {
-        const b = getOrCreateBase(idx);
+        const b = demoBases[idx];
         if (idx === 0) {
           const z0 = 1.25 + 0.12 * Math.sin(time * 2);
           return { x: b.a * Math.sin(time), y: z0, z: b.cz + b.b * Math.sin(time) * Math.cos(time) };
@@ -488,7 +494,6 @@
     document.getElementById('demoPersonCount').addEventListener('input', (e) => {
       demoPersonCount = parseInt(e.target.value);
       document.getElementById('demoCountVal').textContent = demoPersonCount;
-      if (demoStarted) { stopDemo(); startDemo(); }
     });
 
     document.getElementById('velocityScale').addEventListener('input', (e) => {
