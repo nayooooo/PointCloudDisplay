@@ -926,15 +926,21 @@ function updateScene(data) {
     const clustered = new Set();
     result.clusters.forEach(c => c.forEach(idx => clustered.add(idx)));
     const filteredPts = pts.filter((_, i) => clustered.has(i));
-    // 为每个聚类画包围盒
+    // 为每个聚类画包围盒（颜色基于质心位置，前后帧稳定）
     const colors = [0xff4444, 0x44ff44, 0x4488ff, 0xffaa00, 0xff44ff, 0x44ffff, 0xffff44, 0xff88aa];
-    result.clusters.forEach((cluster, ci) => {
+    result.clusters.forEach((cluster) => {
       const box = new THREE.Box3();
-      cluster.forEach(idx => box.expandByPoint(
-        new THREE.Vector3(pts[idx].x, pts[idx].y, pts[idx].z)
-      ));
+      let cx = 0, cy = 0, cz = 0;
+      cluster.forEach(idx => {
+        const p = pts[idx];
+        box.expandByPoint(new THREE.Vector3(p.x, p.y, p.z));
+        cx += p.x; cy += p.y; cz += p.z;
+      });
       if (box.isEmpty()) return;
-      const color = colors[ci % colors.length];
+      cx /= cluster.length; cy /= cluster.length; cz /= cluster.length;
+      // 质心坐标哈希 → 稳定颜色索引
+      const hash = Math.abs(Math.round(cx * 10) * 31 + Math.round(cy * 10) * 17 + Math.round(cz * 10) * 7);
+      const color = colors[hash % colors.length];
       const helper = new THREE.Box3Helper(box, color);
       clusterGroup.add(helper);
     });
