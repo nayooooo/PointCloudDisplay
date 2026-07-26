@@ -460,7 +460,7 @@
 
       camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 2000);
       // 雷达视角：位于原点后方略上方，朝前看
-      camera.position.set(0, -1.0, 0.5);
+      camera.position.set(-2, 3, -7);
       camera.lookAt(lookAtTarget);
       cameraSpherical = new THREE.Spherical().setFromVector3(camera.position);
       cameraRadiusSet = true;
