@@ -220,6 +220,11 @@
         <label>颜色分段数 (最少5):</label>
         <input type="number" id="snrCount" min="5" value="5" step="1">
       </div>
+      <div class="count-row">
+        <label>最大 SNR:</label>
+        <input type="number" id="snrMaxInput" min="1" value="40" step="1">
+        <button id="snrAutoSpace" style="margin-left:8px;padding:3px 10px;border:1px solid #666;border-radius:3px;background:rgba(255,255,255,0.1);color:#eee;cursor:pointer;font-size:12px;">等间距</button>
+      </div>
       <div id="snrColorList"></div>
       <div class="btn-row" style="margin-top:6px;">
         <button id="snrResetDefault" style="flex:1;">恢复默认</button>
@@ -285,6 +290,7 @@
       { snr: 40, rgb: [1, 0, 0] },
     ];
     let snrStops = SNR_DEFAULTS.map(s => ({ snr: s.snr, rgb: [...s.rgb] }));
+    let snrMax = 40;  // SNR 最大值
 
     function startDemo() {
       if (demoStarted) return;
@@ -465,6 +471,7 @@
     // SNR 颜色配置弹窗
     let tempSnrStops = [];      // [{snr, rgb}]
     let tempSnrCount = SNR_DEFAULTS.length;
+    let tempMaxSnr = 40;
 
     // rainbowRGB: 彩虹渐变，idx=0→纯蓝，idx=count-1→纯红
     function rainbowRGB(idx, count) {
@@ -510,8 +517,11 @@
       list.querySelectorAll('.snr-val').forEach(input => {
         input.addEventListener('input', (e) => {
           const idx = parseInt(e.target.dataset.idx);
-          const v = parseInt(e.target.value);
-          if (!isNaN(v)) tempSnrStops[idx].snr = v;
+          let v = parseInt(e.target.value);
+          if (isNaN(v)) return;
+          if (v > tempMaxSnr) { v = tempMaxSnr; e.target.value = tempMaxSnr; }
+          if (v < 0) { v = 0; e.target.value = '0'; }
+          tempSnrStops[idx].snr = v;
         });
       });
       list.querySelectorAll('.snr-color-pick').forEach(input => {
@@ -528,7 +538,9 @@
     document.getElementById('snrConfigBtn').addEventListener('click', () => {
       tempSnrStops = snrStops.map(s => ({ snr: s.snr, rgb: [...s.rgb] }));
       tempSnrCount = tempSnrStops.length;
+      tempMaxSnr = snrMax;
       document.getElementById('snrCount').value = tempSnrCount;
+      document.getElementById('snrMaxInput').value = tempMaxSnr;
       renderSnrColorList();
       document.getElementById('snrOverlay').classList.add('show');
     });
@@ -546,9 +558,28 @@
       renderSnrColorList();
     });
 
+    document.getElementById('snrMaxInput').addEventListener('input', (e) => {
+      let v = parseInt(e.target.value);
+      if (isNaN(v) || v < 1) { v = 1; e.target.value = '1'; }
+      tempMaxSnr = v;
+      // 修正超出范围的 SNR 值
+      tempSnrStops.forEach(s => { if (s.snr > tempMaxSnr) s.snr = tempMaxSnr; });
+      renderSnrColorList();
+    });
+
+    document.getElementById('snrAutoSpace').addEventListener('click', () => {
+      const n = tempSnrCount;
+      for (let i = 0; i < n; i++) {
+        tempSnrStops[i].snr = Math.round(i * tempMaxSnr / (n - 1));
+      }
+      renderSnrColorList();
+    });
+
     document.getElementById('snrResetDefault').addEventListener('click', () => {
       tempSnrCount = SNR_DEFAULTS.length;
+      tempMaxSnr = 40;
       document.getElementById('snrCount').value = tempSnrCount;
+      document.getElementById('snrMaxInput').value = tempMaxSnr;
       tempSnrStops = SNR_DEFAULTS.map(s => ({ snr: s.snr, rgb: [...s.rgb] }));
       renderSnrColorList();
     });
@@ -559,6 +590,7 @@
 
     document.getElementById('snrApply').addEventListener('click', () => {
       snrStops = tempSnrStops.map(s => ({ snr: s.snr, rgb: [...s.rgb] }));
+      snrMax = tempMaxSnr;
       document.getElementById('snrOverlay').classList.remove('show');
       if (latestData) updateScene(latestData);
     });
@@ -571,7 +603,10 @@
 
     // 导出 SNR 配置
     document.getElementById('snrExport').addEventListener('click', () => {
-      const conf = tempSnrStops.map(s => ({ snr: s.snr, rgb: s.rgb.map(v => Math.round(v * 255)) }));
+      const conf = {
+        maxSnr: tempMaxSnr,
+        stops: tempSnrStops.map(s => ({ snr: s.snr, rgb: s.rgb.map(v => Math.round(v * 255)) })),
+      };
       const json = JSON.stringify(conf, null, 2);
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -594,19 +629,32 @@
       const reader = new FileReader();
       reader.onload = (ev) => {
         try {
-          const conf = JSON.parse(ev.target.result);
-          if (!Array.isArray(conf) || conf.length < 5) {
+          const raw = JSON.parse(ev.target.result);
+          // 兼容新旧格式
+          let stops, maxSnr = tempMaxSnr;
+          if (Array.isArray(raw)) {
+            stops = raw;  // 旧格式：纯数组
+          } else if (raw.stops && Array.isArray(raw.stops)) {
+            stops = raw.stops;
+            if (typeof raw.maxSnr === 'number') maxSnr = raw.maxSnr;
+          } else {
+            alert('配置文件格式无效');
+            return;
+          }
+          if (stops.length < 5) {
             alert('配置文件无效：至少需要 5 段颜色配置');
             return;
           }
-          tempSnrStops = conf.map(c => ({
+          tempSnrStops = stops.map(c => ({
             snr: typeof c.snr === 'number' ? c.snr : 0,
             rgb: (Array.isArray(c.rgb) && c.rgb.length === 3)
               ? c.rgb.map(v => Math.max(0, Math.min(1, v / 255)))
               : [0, 0.5, 1],
           }));
           tempSnrCount = tempSnrStops.length;
+          tempMaxSnr = maxSnr;
           document.getElementById('snrCount').value = tempSnrCount;
+          document.getElementById('snrMaxInput').value = tempMaxSnr;
           renderSnrColorList();
         } catch {
           alert('配置文件格式错误');
