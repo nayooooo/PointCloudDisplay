@@ -44,21 +44,30 @@
     <label><input type="checkbox" id="showArrows"> 显示速度箭头</label>
     <label><input type="checkbox" id="showSnr"> 显示 SNR 颜色</label>
     <label><input type="checkbox" id="showAxisLabels"> 显示坐标轴名称</label>
+    <label><input type="checkbox" id="showYGrid"> 显示 Y 轴网格</label>
     <div class="slider-wrap">
       <div class="slider-label"><span>速度比例尺</span><span id="velocityScaleVal">2.0</span></div>
       <input type="range" id="velocityScale" min="0" max="10" step="0.25" value="2.0">
     </div>
+    <div class="slider-wrap">
+      <div class="slider-label"><span>XZ 网格间距 (m)</span></div>
+      <input type="number" id="gridSpacing" min="0.05" step="0.05" value="1.0" style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
+    </div>
+    <div class="slider-wrap">
+      <div class="slider-label"><span>Y 网格间距 (m)</span></div>
+      <input type="number" id="yGridSpacing" min="0.05" step="0.05" value="1.0" style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
+    </div>
     <div class="color-wrap">
       <label>地面主色</label>
-      <input type="color" id="gridColorMain" value="#444444">
+      <input type="color" id="gridColorMain" value="#3a5060">
     </div>
     <div class="color-wrap">
       <label>地面辅色</label>
-      <input type="color" id="gridColorSub" value="#222222">
+      <input type="color" id="gridColorSub" value="#1c2a35">
     </div>
     <div class="color-wrap">
       <label>地面底色</label>
-      <input type="color" id="planeColor" value="#0a0a0a">
+      <input type="color" id="planeColor" value="#0d1520">
     </div>
     <button id="modeToggleBtn">切换演示模式</button>
   </div>
@@ -99,7 +108,10 @@
     const SNAP_STRENGTH = 0.18;
     const SNAP_RANGE = 0.22;
 
-    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup, gridObject, groundPlane;
+    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup, gridObject, groundPlane, yGridObject;
+    let gridSpacing = 1.0;     // XZ 网格间距
+    let yGridSpacing = 1.0;    // Y 轴网格间距
+    let showYGrid = false;     // Y 轴网格显示
     let pointsObject = null;
     const pointsMaterial = new THREE.PointsMaterial({
       size: 0.05,
@@ -305,12 +317,21 @@
     });
 
     // 地面颜色
-    let gridMainColor = '#444444';
-    let gridSubColor = '#222222';
+    let gridMainColor = '#3a5060';
+    let gridSubColor = '#1c2a35';
     function rebuildGrid() {
       if (gridObject) scene.remove(gridObject);
-      gridObject = new THREE.GridHelper(40, 40, gridMainColor, gridSubColor);
+      const divs = Math.max(1, Math.round(40 / gridSpacing));
+      gridObject = new THREE.GridHelper(40, divs, gridMainColor, gridSubColor);
       scene.add(gridObject);
+    }
+    function rebuildYGrid() {
+      if (yGridObject) scene.remove(yGridObject);
+      const divs = Math.max(1, Math.round(40 / yGridSpacing));
+      yGridObject = new THREE.GridHelper(40, divs, 0x4a6070, 0x2a3a45);
+      yGridObject.rotation.x = Math.PI / 2;
+      yGridObject.visible = showYGrid;
+      scene.add(yGridObject);
     }
     document.getElementById('gridColorMain').addEventListener('input', (e) => {
       gridMainColor = e.target.value;
@@ -322,6 +343,22 @@
     });
     document.getElementById('planeColor').addEventListener('input', (e) => {
       if (groundPlane) groundPlane.material.color.set(e.target.value);
+    });
+    document.getElementById('gridSpacing').addEventListener('input', (e) => {
+      let v = parseFloat(e.target.value);
+      if (isNaN(v) || v < 0.05) { v = 0.05; e.target.value = '0.05'; }
+      gridSpacing = v;
+      rebuildGrid();
+    });
+    document.getElementById('showYGrid').addEventListener('change', (e) => {
+      showYGrid = e.target.checked;
+      if (yGridObject) yGridObject.visible = showYGrid;
+    });
+    document.getElementById('yGridSpacing').addEventListener('input', (e) => {
+      let v = parseFloat(e.target.value);
+      if (isNaN(v) || v < 0.05) { v = 0.05; e.target.value = '0.05'; }
+      yGridSpacing = v;
+      rebuildYGrid();
     });
 
     function setStatus(text) {
@@ -416,8 +453,8 @@
     function init() {
       const container = document.getElementById('canvas');
       scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x050505);
-      scene.fog = new THREE.Fog(0x050505, 20, 200);
+      scene.background = new THREE.Color(0x0a0f14);
+      scene.fog = new THREE.Fog(0x0a0f14, 20, 200);
 
       camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 2000);
       // 雷达视角：位于原点后方略上方，朝前看
@@ -437,18 +474,26 @@
       dir.position.set(10, 20, 10);
       scene.add(dir);
 
-      gridObject = new THREE.GridHelper(40, 40, 0x444444, 0x222222);
+      const initDivs = Math.max(1, Math.round(40 / gridSpacing));
+      gridObject = new THREE.GridHelper(40, initDivs, 0x3a5060, 0x1c2a35);
       scene.add(gridObject);
 
       // XZ 地面平面（半透明底色）
       const planeGeom = new THREE.PlaneGeometry(40, 40);
       const planeMat = new THREE.MeshLambertMaterial({
-        color: 0x0a0a0a, side: THREE.DoubleSide, transparent: true, opacity: 0.7, depthWrite: false,
+        color: 0x0d1520, side: THREE.DoubleSide, transparent: true, opacity: 0.6, depthWrite: false,
       });
       groundPlane = new THREE.Mesh(planeGeom, planeMat);
       groundPlane.rotation.x = -Math.PI / 2;
       groundPlane.position.y = 0.001;
       scene.add(groundPlane);
+
+      // Y 轴网格（默认隐藏）
+      const yDivs = Math.max(1, Math.round(40 / yGridSpacing));
+      yGridObject = new THREE.GridHelper(40, yDivs, 0x4a6070, 0x2a3a45);
+      yGridObject.rotation.x = Math.PI / 2;
+      yGridObject.visible = showYGrid;
+      scene.add(yGridObject);
       scene.add(new THREE.AxesHelper(3));
 
       pointsGroup = new THREE.Group();
