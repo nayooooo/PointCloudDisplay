@@ -63,11 +63,11 @@
     </div>
     <div class="color-wrap">
       <label>地面辅色</label>
-      <input type="color" id="gridColorSub" value="#1c2a35">
+      <input type="color" id="gridColorSub" value="#13293a">
     </div>
     <div class="color-wrap">
       <label>地面底色</label>
-      <input type="color" id="planeColor" value="#0d1520">
+      <input type="color" id="planeColor" value="#353940">
     </div>
     <button id="modeToggleBtn">切换演示模式</button>
   </div>
@@ -318,7 +318,7 @@
 
     // 地面颜色
     let gridMainColor = '#3a5060';
-    let gridSubColor = '#1c2a35';
+    let gridSubColor = '#13293a';
     function rebuildGrid() {
       if (gridObject) scene.remove(gridObject);
       const divs = Math.max(1, Math.round(40 / gridSpacing));
@@ -475,13 +475,13 @@
       scene.add(dir);
 
       const initDivs = Math.max(1, Math.round(40 / gridSpacing));
-      gridObject = new THREE.GridHelper(40, initDivs, 0x3a5060, 0x1c2a35);
+      gridObject = new THREE.GridHelper(40, initDivs, 0x3a5060, 0x13293a);
       scene.add(gridObject);
 
       // XZ 地面平面（半透明底色）
       const planeGeom = new THREE.PlaneGeometry(40, 40);
       const planeMat = new THREE.MeshLambertMaterial({
-        color: 0x0d1520, side: THREE.DoubleSide, transparent: true, opacity: 0.6, depthWrite: false,
+        color: 0x353940, side: THREE.DoubleSide, transparent: true, opacity: 0.6, depthWrite: false,
       });
       groundPlane = new THREE.Mesh(planeGeom, planeMat);
       groundPlane.rotation.x = -Math.PI / 2;
