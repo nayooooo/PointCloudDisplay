@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Point Cloud Display</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #050505; color: #eee; font-family: sans-serif; }
+    #canvas { width: 100%; height: 100%; }
+    #controls {
+      position: absolute; top: 12px; left: 12px; z-index: 10;
+      background: rgba(0, 0, 0, 0.6); padding: 10px 14px; border-radius: 6px;
+      user-select: none; min-width: 160px;
+    }
+    #controls label { display: block; margin: 6px 0; cursor: pointer; }
+    #controls .slider-wrap { margin: 8px 0; }
+    #controls .slider-wrap input { width: 100%; }
+    #controls .slider-wrap .slider-label { display: flex; justify-content: space-between; font-size: 12px; color: #ccc; }
+    #info {
+      position: absolute; top: 12px; right: 12px; z-index: 10;
+      background: rgba(0, 0, 0, 0.6); padding: 10px 14px; border-radius: 6px;
+      text-align: right; line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <label><input type="checkbox" id="showArrows"> 显示速度箭头</label>
+    <label><input type="checkbox" id="showSnr"> 显示 SNR 颜色</label>
+    <label><input type="checkbox" id="showAxisLabels"> 显示坐标轴名称</label>
+    <div class="slider-wrap">
+      <div class="slider-label"><span>速度比例尺</span><span id="velocityScaleVal">2.0</span></div>
+      <input type="range" id="velocityScale" min="0" max="10" step="0.25" value="2.0">
+    </div>
+  </div>
+  <div id="info">
+    <div>状态: <span id="status">连接中...</span></div>
+    <div>模式: <span id="mode">-</span></div>
+    <div>点数: <span id="count">0</span></div>
+  </div>
+  <div id="canvas"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    var socketIoSrc = (location.protocol === 'file:')
+      ? 'https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.4/socket.io.js'
+      : '/socket.io/socket.io.js';
+    document.write('<script src="' + socketIoSrc + '"><\/script>');
+  </script>
+  <script>
+    const defaultConfig = { coord_mode: 'spherical', angle_unit: 'deg', velocity_scale: 2.0 };
+    let socket = null;
+    let config = null;
+    let latestData = null;
+    let showArrows = false;
+    let showSnr = false;
+    let showAxisLabels = false;
+    let velocityScale = defaultConfig.velocity_scale;
+    let cameraSpherical = null;
+    let cameraRadiusSet = false;
+    let demoInterval = null;
+    let demoStarted = false;
+    let demoTime = 0;
+
+    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup;
+    let pointsObject = null;
+    const pointsMaterial = new THREE.PointsMaterial({
+      size: 0.05,
+      vertexColors: true,
+      sizeAttenuation: true,
+    });
+    const lookAtTarget = new THREE.Vector3(0, 0, 0);
+
+    function startDemo() {
+      if (demoStarted) return;
+      demoStarted = true;
+      if (!config) {
+        config = defaultConfig;
+        document.getElementById('mode').textContent = config.coord_mode;
+      }
+      setStatus('演示模式：8 字行走');
+      const sendMock = () => updateScene(generateMockData());
+      sendMock();
+      demoInterval = setInterval(sendMock, 50);  // 20 Hz
+    }
+
+    function stopDemo() {
+      if (demoInterval) {
+        clearInterval(demoInterval);
+        demoInterval = null;
+      }
+      demoStarted = false;
+    }
+
+    function randn() {
+      // 近似标准正态分布
+      return (Math.random() + Math.random() + Math.random() - 1.5) / 0.5;
+    }
+
+    function generateMockData() {
+      demoTime += 0.01;
+      const a = 2.5;
+      const b = 1.2;
+      const y0 = 3.5;
+      const z0 = 1.5;
+      const t = demoTime;
+
+      function personPos(time) {
+        return {
+          x: a * Math.sin(time),
+          y: y0 + b * Math.sin(time) * Math.cos(time),
+          z: z0 + 0.06 * Math.sin(time * 4),
+        };
+      }
+
+      const p0 = personPos(t);
+      const p1 = personPos(t + 0.01);
+      const paramSpeed = 0.01 / 0.05;
+      const baseVx = (p1.x - p0.x) / 0.01 * paramSpeed;
+      const baseVy = (p1.y - p0.y) / 0.01 * paramSpeed;
+      const baseVz = (p1.z - p0.z) / 0.01 * paramSpeed;
+
+      const points = [];
+
+      function pushSpherical(x, y, z, vx, vy, vz, snr) {
+        const r = Math.sqrt(x * x + y * y + z * z);
+        const az = Math.atan2(y, x) * 180 / Math.PI;
+        const el = Math.atan2(z, Math.sqrt(x * x + y * y)) * 180 / Math.PI;
+        points.push({
+          range_or_x: r,
+          azimath_or_y: az,
+          elevation_or_z: el,
+          velocity_x: vx,
+          velocity_y: vy,
+          velocity_z: vz,
+          snr: snr,
+        });
+      }
+
+      function addCluster(count, cx, cy, cz, sx, sy, sz, baseSnr) {
+        for (let i = 0; i < count; i++) {
+          const x = p0.x + cx + randn() * sx;
+          const y = p0.y + cy + randn() * sy;
+          const z = Math.max(0.05, p0.z + cz + randn() * sz);
+          pushSpherical(
+            x, y, z,
+            baseVx + (Math.random() - 0.5) * 0.1,
+            baseVy + (Math.random() - 0.5) * 0.1,
+            baseVz + (Math.random() - 0.5) * 0.05,
+            Math.max(0, baseSnr + (Math.random() - 0.5) * 6),
+          );
+        }
+      }
+
+      // 躯干
+      addCluster(18, 0,    0,    0,    0.22, 0.15, 0.35, 32);
+      // 头部
+      addCluster(10, 0,    0,    0.45, 0.12, 0.12, 0.14, 28);
+      // 双臂
+      addCluster(8,  0.35, 0,    0.05, 0.08, 0.08, 0.45, 22);
+      addCluster(8,  -0.35, 0,   0.05, 0.08, 0.08, 0.45, 22);
+      // 双腿
+      addCluster(8,  0.15, 0,    -0.75, 0.10, 0.10, 0.50, 18);
+      addCluster(8,  -0.15, 0,   -0.75, 0.10, 0.10, 0.50, 18);
+
+      // 杂点：集中在人体附近，SNR 较低
+      addCluster(12, 0, 0, 0, 0.9, 0.9, 0.9, 8);
+
+      return { Type: 0, Flag: 0, TotalLength: 0, Point: points };
+    }
+
+    function setupSocket() {
+      if (typeof io === 'undefined') {
+        startDemo();
+        return;
+      }
+      socket = io();
+      socket.on('connect', () => {
+        stopDemo();
+        setStatus('已连接，等待数据...');
+      });
+      socket.on('disconnect', () => {
+        setStatus('连接断开');
+        startDemo();
+      });
+      socket.on('config', (cfg) => {
+        config = cfg;
+        document.getElementById('mode').textContent = cfg.coord_mode;
+        if (cfg.velocity_scale !== undefined) {
+          velocityScale = cfg.velocity_scale;
+          const slider = document.getElementById('velocityScale');
+          const label = document.getElementById('velocityScaleVal');
+          slider.value = velocityScale;
+          label.textContent = velocityScale.toFixed(2);
+        }
+      });
+      socket.on('data', (data) => {
+        latestData = data;
+        updateScene(data);
+      });
+      setTimeout(() => {
+        if (!socket.connected) startDemo();
+      }, 1500);
+    }
+
+    document.getElementById('showArrows').addEventListener('change', (e) => {
+      showArrows = e.target.checked;
+      if (latestData) updateScene(latestData);
+    });
+    document.getElementById('showSnr').addEventListener('change', (e) => {
+      showSnr = e.target.checked;
+      if (latestData) updateScene(latestData);
+    });
+    document.getElementById('showAxisLabels').addEventListener('change', (e) => {
+      showAxisLabels = e.target.checked;
+      if (axisLabelsGroup) axisLabelsGroup.visible = showAxisLabels;
+    });
+    document.getElementById('velocityScale').addEventListener('input', (e) => {
+      velocityScale = parseFloat(e.target.value);
+      document.getElementById('velocityScaleVal').textContent = velocityScale.toFixed(2);
+      if (latestData) updateScene(latestData);
+    });
+
+    function setStatus(text) {
+      document.getElementById('status').textContent = text;
+    }
+
+    function toRad(v) {
+      if (!config || config.angle_unit === 'deg') return v * Math.PI / 180;
+      return v;
+    }
+
+    function parseVelocity(p, x, y, z) {
+      if (Array.isArray(p.velocity) && p.velocity.length === 3) {
+        const vx = p.velocity[0] || 0;
+        const vy = p.velocity[1] || 0;
+        const vz = p.velocity[2] || 0;
+        return { vx, vy, vz, speed: Math.sqrt(vx * vx + vy * vy + vz * vz) };
+      }
+      if ('velocity_x' in p || 'velocity_y' in p || 'velocity_z' in p) {
+        const vx = p.velocity_x || 0;
+        const vy = p.velocity_y || 0;
+        const vz = p.velocity_z || 0;
+        return { vx, vy, vz, speed: Math.sqrt(vx * vx + vy * vy + vz * vz) };
+      }
+      const len = Math.sqrt(x * x + y * y + z * z) || 1;
+      const v = p.velocity || 0;
+      return {
+        vx: v * x / len,
+        vy: v * y / len,
+        vz: v * z / len,
+        speed: Math.abs(v),
+      };
+    }
+
+    function parsePoints(data) {
+      const list = data.Point || [];
+      return list.map((p) => {
+        let x, y, z;
+        if (config && config.coord_mode === 'spherical') {
+          const r = p.range_or_x || 0;
+          const az = toRad(p.azimath_or_y || 0);
+          const el = toRad(p.elevation_or_z || 0);
+          x = r * Math.cos(el) * Math.cos(az);
+          y = r * Math.cos(el) * Math.sin(az);
+          z = r * Math.sin(el);
+        } else {
+          x = p.range_or_x || 0;
+          y = p.azimath_or_y || 0;
+          z = p.elevation_or_z || 0;
+        }
+        const vel = parseVelocity(p, x, y, z);
+        return { x, y, z, ...vel, snr: p.snr || 0 };
+      });
+    }
+
+    function snrColor(snr, min, max) {
+      if (!showSnr) return new THREE.Color(0x00aaff);
+      const t = (max === min) ? 0.5 : Math.max(0, Math.min(1, (snr - min) / (max - min)));
+      // blue -> cyan -> green -> yellow -> red
+      const stops = [
+        [0, 0, 1], [0, 1, 1], [0, 1, 0], [1, 1, 0], [1, 0, 0]
+      ];
+      const pos = t * (stops.length - 1);
+      const i = Math.floor(pos);
+      const f = pos - i;
+      const a = stops[i];
+      const b = stops[Math.min(i + 1, stops.length - 1)];
+      return new THREE.Color(
+        a[0] + (b[0] - a[0]) * f,
+        a[1] + (b[1] - a[1]) * f,
+        a[2] + (b[2] - a[2]) * f,
+      );
+    }
+
+    function makeAxisLabel(text, color) {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = 64;
+      canvas.height = 64;
+      ctx.font = 'bold 40px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = color;
+      ctx.fillText(text, 32, 32);
+      const texture = new THREE.CanvasTexture(canvas);
+      const material = new THREE.SpriteMaterial({ map: texture, depthTest: false });
+      const sprite = new THREE.Sprite(material);
+      sprite.scale.set(0.5, 0.5, 1);
+      return sprite;
+    }
+
+    function init() {
+      const container = document.getElementById('canvas');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050505);
+      scene.fog = new THREE.Fog(0x050505, 20, 200);
+
+      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 2000);
+      // 雷达视角：位于原点后方略上方，朝前看
+      camera.position.set(0, -1.0, 0.5);
+      camera.lookAt(lookAtTarget);
+      cameraSpherical = new THREE.Spherical().setFromVector3(camera.position);
+      cameraRadiusSet = true;
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      container.appendChild(renderer.domElement);
+
+      const ambient = new THREE.AmbientLight(0xffffff, 0.5);
+      scene.add(ambient);
+      const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+      dir.position.set(10, 20, 10);
+      scene.add(dir);
+
+      const grid = new THREE.GridHelper(40, 40, 0x444444, 0x222222);
+      scene.add(grid);
+      scene.add(new THREE.AxesHelper(3));
+
+      pointsGroup = new THREE.Group();
+      arrowsGroup = new THREE.Group();
+      scene.add(pointsGroup);
+      scene.add(arrowsGroup);
+
+      axisLabelsGroup = new THREE.Group();
+      const xLabel = makeAxisLabel('X', '#ff0000');
+      xLabel.position.set(3.2, 0, 0);
+      const yLabel = makeAxisLabel('Y', '#00ff00');
+      yLabel.position.set(0, 3.2, 0);
+      const zLabel = makeAxisLabel('Z', '#0000ff');
+      zLabel.position.set(0, 0, 3.2);
+      axisLabelsGroup.add(xLabel, yLabel, zLabel);
+      axisLabelsGroup.visible = showAxisLabels;
+      scene.add(axisLabelsGroup);
+
+      setupOrbit(renderer.domElement);
+      window.addEventListener('resize', onResize);
+      animate();
+    }
+
+    function setupOrbit(dom) {
+      let dragging = false;
+      let lastX = 0, lastY = 0;
+      dom.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+      window.addEventListener('mouseup', () => { dragging = false; });
+      dom.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        cameraSpherical.theta -= dx * 0.008;
+        cameraSpherical.phi -= dy * 0.008;
+        cameraSpherical.phi = Math.max(0.02, Math.min(Math.PI - 0.02, cameraSpherical.phi));
+        camera.position.setFromSpherical(cameraSpherical);
+        camera.lookAt(lookAtTarget);
+      });
+      dom.addEventListener('wheel', (e) => {
+        cameraSpherical.radius *= e.deltaY > 0 ? 1.08 : 0.92;
+        cameraSpherical.radius = Math.max(0.1, cameraSpherical.radius);
+        camera.position.setFromSpherical(cameraSpherical);
+        camera.lookAt(lookAtTarget);
+      });
+    }
+
+    function onResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      renderer.render(scene, camera);
+    }
+
+    function updateScene(data) {
+      const pts = parsePoints(data);
+      document.getElementById('count').textContent = pts.length;
+      setStatus('接收数据中');
+
+      // 清除旧箭头
+      while (arrowsGroup.children.length) arrowsGroup.remove(arrowsGroup.children[0]);
+
+      if (pts.length === 0) {
+        if (pointsObject) {
+          pointsObject.geometry.dispose();
+          pointsGroup.remove(pointsObject);
+          pointsObject = null;
+        }
+        return;
+      }
+
+      let minSnr = Infinity, maxSnr = -Infinity;
+      pts.forEach((p) => {
+        minSnr = Math.min(minSnr, p.snr);
+        maxSnr = Math.max(maxSnr, p.snr);
+      });
+
+      // 复用或重建 Points 对象
+      if (!pointsObject || pointsObject.geometry.attributes.position.count !== pts.length) {
+        if (pointsObject) {
+          pointsObject.geometry.dispose();
+          pointsGroup.remove(pointsObject);
+        }
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts.length * 3), 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pts.length * 3), 3));
+        pointsObject = new THREE.Points(geometry, pointsMaterial);
+        pointsGroup.add(pointsObject);
+      }
+
+      const posAttr = pointsObject.geometry.attributes.position;
+      const colAttr = pointsObject.geometry.attributes.color;
+      const c = new THREE.Color();
+      pts.forEach((p, i) => {
+        posAttr.setXYZ(i, p.x, p.y, p.z);
+        c.copy(snrColor(p.snr, minSnr, maxSnr));
+        colAttr.setXYZ(i, c.r, c.g, c.b);
+      });
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+
+      if (showArrows) {
+        pts.forEach((p) => {
+          if (p.speed === 0) return;
+          const dir = new THREE.Vector3(p.vx, p.vy, p.vz).normalize();
+          const len = Math.max(0.02, p.speed * velocityScale);
+          const headLen = Math.min(len * 0.3, 0.15);
+          const headWidth = headLen * 0.6;
+          const arrow = new THREE.ArrowHelper(dir, new THREE.Vector3(p.x, p.y, p.z), len, 0xffff00, headLen, headWidth);
+          arrowsGroup.add(arrow);
+        });
+      }
+    }
+
+    init();
+    setupSocket();
+  </script>
+</body>
+</html>
