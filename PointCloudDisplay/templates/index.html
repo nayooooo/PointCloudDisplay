@@ -5,7 +5,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Point Cloud Display</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script>
+    var isFile = location.protocol === 'file:';
+    var cssHref = isFile ? '../static/style.css' : '/static/style.css';
+    document.write('<link rel="stylesheet" href="' + cssHref + '">');
+  </script>
 </head>
 
 <body>
@@ -106,7 +110,10 @@
       : '/socket.io/socket.io.js';
     document.write('<script src="' + socketIoSrc + '"><\/script>');
   </script>
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script>
+    var jsSrc = (location.protocol === 'file:') ? '../static/app.js' : '/static/app.js';
+    document.write('<script src="' + jsSrc + '"><\/script>');
+  </script>
 </body>
 
 </html>
