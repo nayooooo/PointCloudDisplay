@@ -200,6 +200,13 @@
     </div>
     <button id="modeToggleBtn">切换演示模式</button>
     <button id="snrConfigBtn">SNR 颜色配置</button>
+    <div class="slider-wrap" style="margin-top:8px;border-top:1px solid #444;padding-top:8px;">
+      <label style="font-size:12px;color:#ccc;"><input type="checkbox" id="showCluster"> 点云聚类</label>
+      <div class="slider-label"><span>邻域半径 ε</span><span id="clusterEpsVal">1.0</span></div>
+      <input type="range" id="clusterEps" min="0.1" max="5" step="0.1" value="1.0">
+      <div class="slider-label"><span>最少点数</span><span id="clusterMinPtsVal">5</span></div>
+      <input type="range" id="clusterMinPts" min="3" max="30" step="1" value="5">
+    </div>
   </div>
   <div id="modeBadge"></div>
   <div id="info">
@@ -268,12 +275,16 @@
     const SNAP_STRENGTH = 0.18;
     const SNAP_RANGE = 0.22;
 
-    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup, gridObject, groundPlane, yGridObject, yzGridObject;
+    let scene, camera, renderer, pointsGroup, arrowsGroup, axisLabelsGroup, clusterGroup,
+        gridObject, groundPlane, yGridObject, yzGridObject;
     let gridSpacing = 1.0;     // XZ 网格间距
     let yGridSpacing = 1.0;    // XY 网格间距
     let yzGridSpacing = 1.0;    // YZ 网格间距
     let showYGrid = false;     // XY 网格显示
     let showYZGrid = false;    // YZ 网格显示
+    let showCluster = false;   // 聚类显示
+    let clusterEps = 1.0;      // DBSCAN 邻域半径
+    let clusterMinPts = 5;     // DBSCAN 最少点数
     let pointsObject = null;
     const pointsMaterial = new THREE.PointsMaterial({
       size: 0.05,
@@ -746,6 +757,22 @@
       rebuildYZGrid();
     });
 
+    // 聚类控制
+    document.getElementById('showCluster').addEventListener('change', (e) => {
+      showCluster = e.target.checked;
+      if (latestData) updateScene(latestData);
+    });
+    document.getElementById('clusterEps').addEventListener('input', (e) => {
+      clusterEps = parseFloat(e.target.value);
+      document.getElementById('clusterEpsVal').textContent = clusterEps.toFixed(1);
+      if (showCluster && latestData) updateScene(latestData);
+    });
+    document.getElementById('clusterMinPts').addEventListener('input', (e) => {
+      clusterMinPts = parseInt(e.target.value);
+      document.getElementById('clusterMinPtsVal').textContent = clusterMinPts;
+      if (showCluster && latestData) updateScene(latestData);
+    });
+
     function setStatus(text) {
       document.getElementById('status').textContent = text;
     }
@@ -797,6 +824,59 @@
         const vel = parseVelocity(p, x, y, z);
         return {x, y, z, ...vel, snr: p.snr || 0};
       });
+    }
+
+    // DBSCAN 聚类：返回 {clusters: [[idx,...]], noise: [idx,...]}
+    function dbscan(points, eps, minPts) {
+      const n = points.length;
+      const visited = new Array(n).fill(false);
+      const noise = [];
+      const clusters = [];
+
+      // 邻域搜索（基于空间位置）
+      function regionQuery(pidx) {
+        const neighbors = [];
+        const p = points[pidx];
+        for (let i = 0; i < n; i++) {
+          const q = points[i];
+          const dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;
+          if (Math.sqrt(dx*dx + dy*dy + dz*dz) <= eps) neighbors.push(i);
+        }
+        return neighbors;
+      }
+
+      for (let i = 0; i < n; i++) {
+        if (visited[i]) continue;
+        visited[i] = true;
+        const neighbors = regionQuery(i);
+        if (neighbors.length < minPts) {
+          noise.push(i);
+        } else {
+          const cluster = [i];
+          const seeds = [...neighbors];
+          for (let s = 0; s < seeds.length; s++) {
+            const j = seeds[s];
+            if (noise.includes(j)) {
+              // 之前误判为噪点，收回
+              noise.splice(noise.indexOf(j), 1);
+              cluster.push(j);
+            }
+            if (visited[j]) continue;
+            visited[j] = true;
+            const nbrs2 = regionQuery(j);
+            if (nbrs2.length >= minPts) {
+              for (const k of nbrs2) {
+                if (!seeds.includes(k) && !visited.some((v, idx) => idx === k && v)) {
+                  seeds.push(k);
+                }
+              }
+            }
+            if (!cluster.includes(j)) cluster.push(j);
+          }
+          clusters.push(cluster);
+        }
+      }
+      return { clusters, noise };
     }
 
     function snrColor(snr, min, max) {
@@ -898,8 +978,10 @@
 
       pointsGroup = new THREE.Group();
       arrowsGroup = new THREE.Group();
+      clusterGroup = new THREE.Group();
       scene.add(pointsGroup);
       scene.add(arrowsGroup);
+      scene.add(clusterGroup);
 
       axisLabelsGroup = new THREE.Group();
       const xLabel = makeAxisLabel('X', '#ff0000');
@@ -1073,6 +1155,53 @@
           const arrow = new THREE.ArrowHelper(dir, new THREE.Vector3(p.x, p.y, p.z), len, 0xffff00, headLen, headWidth);
           arrowsGroup.add(arrow);
         });
+      }
+
+      // 聚类
+      while (clusterGroup.children.length) clusterGroup.remove(clusterGroup.children[0]);
+      if (showCluster && pts.length > 0) {
+        const result = dbscan(pts, clusterEps, clusterMinPts);
+        // 过滤噪点：仅保留属于某个聚类的点
+        const clustered = new Set();
+        result.clusters.forEach(c => c.forEach(idx => clustered.add(idx)));
+        const filteredPts = pts.filter((_, i) => clustered.has(i));
+        // 为每个聚类画包围盒
+        const colors = [0xff4444, 0x44ff44, 0x4488ff, 0xffaa00, 0xff44ff, 0x44ffff, 0xffff44, 0xff88aa];
+        result.clusters.forEach((cluster, ci) => {
+          const box = new THREE.Box3();
+          cluster.forEach(idx => box.expandByPoint(
+            new THREE.Vector3(pts[idx].x, pts[idx].y, pts[idx].z)
+          ));
+          if (box.isEmpty()) return;
+          const color = colors[ci % colors.length];
+          const helper = new THREE.Box3Helper(box, color);
+          clusterGroup.add(helper);
+        });
+        // 用过滤后的点云替换显示
+        if (filteredPts.length > 0) {
+          // 直接用过滤后点重填几何体
+          if (!pointsObject || pointsObject.geometry.attributes.position.count !== filteredPts.length) {
+            if (pointsObject) {
+              pointsObject.geometry.dispose();
+              pointsGroup.remove(pointsObject);
+            }
+            const geom = new THREE.BufferGeometry();
+            geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(filteredPts.length * 3), 3));
+            geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(filteredPts.length * 3), 3));
+            pointsObject = new THREE.Points(geom, pointsMaterial);
+            pointsGroup.add(pointsObject);
+          }
+          const pa = pointsObject.geometry.attributes.position;
+          const ca = pointsObject.geometry.attributes.color;
+          const cc = new THREE.Color();
+          filteredPts.forEach((p, i) => {
+            pa.setXYZ(i, p.x, p.y, p.z);
+            cc.copy(snrColor(p.snr));
+            ca.setXYZ(i, cc.r, cc.g, cc.b);
+          });
+          pa.needsUpdate = true;
+          ca.needsUpdate = true;
+        }
       }
     }
 
