@@ -1,44 +1,165 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Point Cloud Display</title>
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #050505; color: #eee; font-family: sans-serif; }
-    #canvas { width: 100%; height: 100%; }
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050505;
+      color: #eee;
+      font-family: sans-serif;
+    }
+
+    #canvas {
+      width: 100%;
+      height: 100%;
+    }
+
     #controls {
-      position: absolute; top: 12px; left: 12px; z-index: 10;
-      background: rgba(0, 0, 0, 0.6); padding: 10px 14px; border-radius: 6px;
-      user-select: none; min-width: 160px;
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 10px 14px;
+      border-radius: 6px;
+      user-select: none;
+      min-width: 160px;
     }
-    #controls label { display: block; margin: 6px 0; cursor: pointer; }
-    #controls .slider-wrap { margin: 8px 0; }
-    #controls .slider-wrap input { width: 100%; }
-    #controls .slider-wrap .slider-label { display: flex; justify-content: space-between; font-size: 12px; color: #ccc; }
-    #controls .color-wrap { margin: 8px 0; display: flex; align-items: center; gap: 8px; }
-    #controls .color-wrap label { font-size: 12px; color: #ccc; margin: 0; white-space: nowrap; }
-    #controls .color-wrap input[type=color] { width: 24px; height: 24px; border: none; cursor: pointer; background: none; padding: 0; }
+
+    #controls label {
+      display: block;
+      margin: 6px 0;
+      cursor: pointer;
+    }
+
+    #controls .slider-wrap {
+      margin: 8px 0;
+    }
+
+    #controls .slider-wrap input {
+      width: 100%;
+    }
+
+    #controls .slider-wrap .slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #ccc;
+    }
+
+    #controls .color-wrap {
+      margin: 8px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #controls .color-wrap label {
+      font-size: 12px;
+      color: #ccc;
+      margin: 0;
+      white-space: nowrap;
+    }
+
+    #controls .color-wrap input[type=color] {
+      width: 24px;
+      height: 24px;
+      border: none;
+      cursor: pointer;
+      background: none;
+      padding: 0;
+    }
+
     #controls button {
-      display: block; width: 100%; margin-top: 12px; padding: 6px 10px;
-      border: 1px solid #666; border-radius: 4px; background: rgba(255,255,255,0.1);
-      color: #eee; cursor: pointer; font-size: 13px;
+      display: block;
+      width: 100%;
+      margin-top: 12px;
+      padding: 6px 10px;
+      border: 1px solid #666;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #eee;
+      cursor: pointer;
+      font-size: 13px;
     }
-    #controls button:hover { background: rgba(255,255,255,0.2); }
+
+    #controls button:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
     #modeBadge {
-      position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
-      padding: 6px 24px; border-radius: 4px; font-size: 16px; font-weight: bold;
-      pointer-events: none; display: none;
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      padding: 6px 24px;
+      border-radius: 4px;
+      font-size: 16px;
+      font-weight: bold;
+      pointer-events: none;
+      display: none;
     }
-    #modeBadge.demo { display: block; background: rgba(255, 193, 7, 0.85); color: #222; }
-    #modeBadge.realtime { display: block; background: rgba(76, 175, 80, 0.85); color: #fff; }
+
+    #modeBadge.demo {
+      display: block;
+      background: rgba(255, 193, 7, 0.85);
+      color: #222;
+    }
+
+    #modeBadge.realtime {
+      display: block;
+      background: rgba(76, 175, 80, 0.85);
+      color: #fff;
+    }
+
     #info {
-      position: absolute; top: 12px; right: 12px; z-index: 10;
-      background: rgba(0, 0, 0, 0.6); padding: 10px 14px; border-radius: 6px;
-      text-align: right; line-height: 1.5;
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 10;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 10px 14px;
+      border-radius: 6px;
+      text-align: right;
+      line-height: 1.5;
     }
+
+    /* SNR 颜色配置弹窗 */
+    #snrOverlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.7); z-index: 100;
+      display: none; justify-content: center; align-items: center;
+    }
+    #snrOverlay.show { display: flex; }
+    #snrPanel {
+      background: #1a1a2e; border: 1px solid #444; border-radius: 8px;
+      padding: 16px 20px; max-width: 380px; width: 90%; max-height: 80vh; overflow-y: auto;
+    }
+    #snrPanel h3 { margin: 0 0 12px; font-size: 16px; }
+    #snrPanel .row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+    #snrPanel .row label { font-size: 12px; color: #aaa; min-width: 36px; }
+    #snrPanel .row input[type=color] { width: 28px; height: 28px; border: none; cursor: pointer; background: none; padding: 0; }
+    #snrPanel .row .color-hex { font-size: 12px; color: #888; width: 60px; }
+    #snrPanel .count-row { margin-bottom: 10px; }
+    #snrPanel .count-row label { font-size: 13px; color: #ccc; }
+    #snrPanel .count-row input { width: 50px; margin-left: 8px; background: #222; color: #eee; border: 1px solid #555; border-radius: 3px; padding: 2px 6px; font-size: 13px; }
+    #snrPanel .btn-row { display: flex; gap: 8px; margin-top: 12px; }
+    #snrPanel .btn-row button { flex: 1; padding: 6px 0; border: 1px solid #666; border-radius: 4px; background: rgba(255,255,255,0.1); color: #eee; cursor: pointer; font-size: 13px; }
+    #snrPanel .btn-row button:hover { background: rgba(255,255,255,0.2); }
+    #snrPanel .btn-row button.primary { background: #3a5060; border-color: #5a7080; }
   </style>
 </head>
+
 <body>
   <div id="controls">
     <label><input type="checkbox" id="showArrows"> 显示速度箭头</label>
@@ -52,15 +173,18 @@
     </div>
     <div class="slider-wrap">
       <div class="slider-label"><span>XZ 网格间距 (m)</span></div>
-      <input type="number" id="gridSpacing" min="0.05" step="0.05" value="1.0" style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
+      <input type="number" id="gridSpacing" min="0.05" step="0.05" value="1.0"
+        style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
     </div>
     <div class="slider-wrap">
       <div class="slider-label"><span>XY 网格间距 (m)</span></div>
-      <input type="number" id="yGridSpacing" min="0.05" step="0.05" value="1.0" style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
+      <input type="number" id="yGridSpacing" min="0.05" step="0.05" value="1.0"
+        style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
     </div>
     <div class="slider-wrap">
       <div class="slider-label"><span>YZ 网格间距 (m)</span></div>
-      <input type="number" id="yzGridSpacing" min="0.05" step="0.05" value="1.0" style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
+      <input type="number" id="yzGridSpacing" min="0.05" step="0.05" value="1.0"
+        style="width:100%;box-sizing:border-box;background:#222;color:#eee;border:1px solid #555;border-radius:3px;padding:2px 6px;font-size:13px;">
     </div>
     <div class="color-wrap">
       <label>地面主色</label>
@@ -75,6 +199,7 @@
       <input type="color" id="planeColor" value="#353940">
     </div>
     <button id="modeToggleBtn">切换演示模式</button>
+    <button id="snrConfigBtn">SNR 颜色配置</button>
   </div>
   <div id="modeBadge"></div>
   <div id="info">
@@ -87,6 +212,22 @@
   </div>
   <div id="canvas"></div>
 
+  <!-- SNR 颜色配置弹窗 -->
+  <div id="snrOverlay">
+    <div id="snrPanel">
+      <h3>SNR 颜色配置</h3>
+      <div class="count-row">
+        <label>颜色分段数 (最少5):</label>
+        <input type="number" id="snrCount" min="5" value="5" step="1">
+      </div>
+      <div id="snrColorList"></div>
+      <div class="btn-row">
+        <button id="snrCancel">取消</button>
+        <button id="snrApply" class="primary">应用</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script>
     var socketIoSrc = (location.protocol === 'file:')
@@ -95,7 +236,7 @@
     document.write('<script src="' + socketIoSrc + '"><\/script>');
   </script>
   <script>
-    const defaultConfig = { coord_mode: 'spherical', angle_unit: 'deg', velocity_scale: 2.0 };
+    const defaultConfig = {coord_mode: 'spherical', angle_unit: 'deg', velocity_scale: 2.0};
     let socket = null;
     let config = null;
     let latestData = null;
@@ -128,6 +269,11 @@
       sizeAttenuation: true,
     });
     const lookAtTarget = new THREE.Vector3(0, 0, 0);
+
+    // SNR 颜色配置（默认 5 色阶：蓝→青→绿→黄→红）
+    let snrColors = [
+      [0, 0, 1], [0, 1, 1], [0, 1, 0], [1, 1, 0], [1, 0, 0]
+    ];
 
     function startDemo() {
       if (demoStarted) return;
@@ -175,7 +321,7 @@
       return (Math.random() + Math.random() + Math.random() - 1.5) / 0.5;
     }
 
-      function generateMockData() {
+    function generateMockData() {
       demoTime += 0.01;
       const a = 2.5;
       const b = 1.2;
@@ -232,20 +378,20 @@
       }
 
       // 躯干
-      addCluster(18, 0,    0,    0,    0.22, 0.35, 0.15, 32);
+      addCluster(18, 0, 0, 0, 0.22, 0.35, 0.15, 32);
       // 头部
-      addCluster(10, 0,    0.45, 0,    0.12, 0.14, 0.12, 28);
+      addCluster(10, 0, 0.45, 0, 0.12, 0.14, 0.12, 28);
       // 双臂
-      addCluster(8,  0.35, 0.05, 0,    0.08, 0.45, 0.08, 22);
-      addCluster(8,  -0.35, 0.05, 0,   0.08, 0.45, 0.08, 22);
+      addCluster(8, 0.35, 0.05, 0, 0.08, 0.45, 0.08, 22);
+      addCluster(8, -0.35, 0.05, 0, 0.08, 0.45, 0.08, 22);
       // 双腿
-      addCluster(8,  0.15, -0.75, 0,   0.10, 0.50, 0.10, 18);
-      addCluster(8,  -0.15, -0.75, 0,  0.10, 0.50, 0.10, 18);
+      addCluster(8, 0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
+      addCluster(8, -0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
 
       // 杂点：集中在人体附近，SNR 较低
       addCluster(12, 0, 0, 0, 0.9, 0.9, 0.9, 8);
 
-      return { Type: 0, Flag: 0, TotalLength: 0, Point: points };
+      return {Type: 0, Flag: 0, TotalLength: 0, Point: points};
     }
 
     function setupSocket() {
@@ -305,7 +451,86 @@
       if (latestData) updateScene(latestData);
     });
 
-    // 模式切换按钮
+    // SNR 颜色配置弹窗
+    let tempSnrColors = [...snrColors];  // 编辑中的临时副本
+    let tempSnrCount = snrColors.length;
+
+    function rgbToHex(rgb) {
+      return '#' + rgb.map(v => {
+        const h = Math.round(v * 255).toString(16);
+        return h.length === 1 ? '0' + h : h;
+      }).join('');
+    }
+
+    function hexToRgb(hex) {
+      const v = parseInt(hex.slice(1), 16);
+      return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+    }
+
+    function renderSnrColorList() {
+      const list = document.getElementById('snrColorList');
+      list.innerHTML = '';
+      for (let i = 0; i < tempSnrCount; i++) {
+        if (!tempSnrColors[i]) tempSnrColors[i] = [0, 0.5, 1];
+        const hex = rgbToHex(tempSnrColors[i]);
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.innerHTML = `
+          <label>${i + 1}</label>
+          <input type="color" value="${hex}" data-idx="${i}" class="snr-color-pick">
+          <span class="color-hex">${hex}</span>
+        `;
+        list.appendChild(row);
+      }
+      // 绑定颜色选择事件
+      list.querySelectorAll('.snr-color-pick').forEach(input => {
+        input.addEventListener('input', (e) => {
+          const idx = parseInt(e.target.dataset.idx);
+          const hex = e.target.value;
+          const rgb = hexToRgb(hex);
+          tempSnrColors[idx] = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
+          e.target.parentElement.querySelector('.color-hex').textContent = hex;
+        });
+      });
+    }
+
+    document.getElementById('snrConfigBtn').addEventListener('click', () => {
+      tempSnrColors = snrColors.map(c => [...c]);
+      tempSnrCount = snrColors.length;
+      document.getElementById('snrCount').value = tempSnrCount;
+      renderSnrColorList();
+      document.getElementById('snrOverlay').classList.add('show');
+    });
+
+    document.getElementById('snrCount').addEventListener('input', (e) => {
+      let n = parseInt(e.target.value);
+      if (isNaN(n) || n < 5) { n = 5; e.target.value = '5'; }
+      if (n > 20) { n = 20; e.target.value = '20'; }
+      tempSnrCount = n;
+      // 保留已有颜色，新增的用默认值
+      while (tempSnrColors.length < tempSnrCount) {
+        const t = tempSnrColors.length / Math.max(1, tempSnrCount - 1);
+        tempSnrColors.push([t, 0.5, 1 - t]);  // 默认蓝到红
+      }
+      tempSnrColors.length = tempSnrCount;
+      renderSnrColorList();
+    });
+
+    document.getElementById('snrCancel').addEventListener('click', () => {
+      document.getElementById('snrOverlay').classList.remove('show');
+    });
+
+    document.getElementById('snrApply').addEventListener('click', () => {
+      snrColors = tempSnrColors.map(c => [...c]);
+      document.getElementById('snrOverlay').classList.remove('show');
+      if (latestData) updateScene(latestData);  // 立即重绘
+    });
+
+    document.getElementById('snrOverlay').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) {  // 点击遮罩空白处关闭
+        document.getElementById('snrOverlay').classList.remove('show');
+      }
+    });
     document.getElementById('modeToggleBtn').addEventListener('click', () => {
       if (demoStarted) {
         // 当前演示 → 切回实时
@@ -363,7 +588,7 @@
     });
     document.getElementById('gridSpacing').addEventListener('input', (e) => {
       let v = parseFloat(e.target.value);
-      if (isNaN(v) || v < 0.05) { v = 0.05; e.target.value = '0.05'; }
+      if (isNaN(v) || v < 0.05) {v = 0.05; e.target.value = '0.05';}
       gridSpacing = v;
       rebuildGrid();
     });
@@ -373,7 +598,7 @@
     });
     document.getElementById('yGridSpacing').addEventListener('input', (e) => {
       let v = parseFloat(e.target.value);
-      if (isNaN(v) || v < 0.05) { v = 0.05; e.target.value = '0.05'; }
+      if (isNaN(v) || v < 0.05) {v = 0.05; e.target.value = '0.05';}
       yGridSpacing = v;
       rebuildYGrid();
     });
@@ -383,7 +608,7 @@
     });
     document.getElementById('yzGridSpacing').addEventListener('input', (e) => {
       let v = parseFloat(e.target.value);
-      if (isNaN(v) || v < 0.05) { v = 0.05; e.target.value = '0.05'; }
+      if (isNaN(v) || v < 0.05) {v = 0.05; e.target.value = '0.05';}
       yzGridSpacing = v;
       rebuildYZGrid();
     });
@@ -402,13 +627,13 @@
         const vx = p.velocity[0] || 0;
         const vy = p.velocity[1] || 0;
         const vz = p.velocity[2] || 0;
-        return { vx, vy, vz, speed: Math.sqrt(vx * vx + vy * vy + vz * vz) };
+        return {vx, vy, vz, speed: Math.sqrt(vx * vx + vy * vy + vz * vz)};
       }
       if ('velocity_x' in p || 'velocity_y' in p || 'velocity_z' in p) {
         const vx = p.velocity_x || 0;
         const vy = p.velocity_y || 0;
         const vz = p.velocity_z || 0;
-        return { vx, vy, vz, speed: Math.sqrt(vx * vx + vy * vy + vz * vz) };
+        return {vx, vy, vz, speed: Math.sqrt(vx * vx + vy * vy + vz * vz)};
       }
       const len = Math.sqrt(x * x + y * y + z * z) || 1;
       const v = p.velocity || 0;
@@ -437,21 +662,18 @@
           z = p.elevation_or_z || 0;
         }
         const vel = parseVelocity(p, x, y, z);
-        return { x, y, z, ...vel, snr: p.snr || 0 };
+        return {x, y, z, ...vel, snr: p.snr || 0};
       });
     }
 
     function snrColor(snr, min, max) {
       if (!showSnr) return new THREE.Color(0x00aaff);
       const t = (max === min) ? 0.5 : Math.max(0, Math.min(1, (snr - min) / (max - min)));
-      // blue -> cyan -> green -> yellow -> red
-      const stops = [
-        [0, 0, 1], [0, 1, 1], [0, 1, 0], [1, 1, 0], [1, 0, 0]
-      ];
+      const stops = snrColors;
       const pos = t * (stops.length - 1);
       const i = Math.floor(pos);
       const f = pos - i;
-      const a = stops[i];
+      const a = stops[Math.min(i, stops.length - 1)];
       const b = stops[Math.min(i + 1, stops.length - 1)];
       return new THREE.Color(
         a[0] + (b[0] - a[0]) * f,
@@ -471,7 +693,7 @@
       ctx.fillStyle = color;
       ctx.fillText(text, 32, 32);
       const texture = new THREE.CanvasTexture(canvas);
-      const material = new THREE.SpriteMaterial({ map: texture, depthTest: false });
+      const material = new THREE.SpriteMaterial({map: texture, depthTest: false});
       const sprite = new THREE.Sprite(material);
       sprite.scale.set(0.5, 0.5, 1);
       return sprite;
@@ -490,7 +712,7 @@
       cameraSpherical = new THREE.Spherical().setFromVector3(camera.position);
       cameraRadiusSet = true;
 
-      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer = new THREE.WebGLRenderer({antialias: true});
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       container.appendChild(renderer.domElement);
@@ -557,7 +779,7 @@
       let bestDist = Infinity;
       for (const pt of snapPoints) {
         const d = Math.abs(value - pt);
-        if (d < bestDist) { bestDist = d; best = pt; }
+        if (d < bestDist) {bestDist = d; best = pt;}
       }
       if (bestDist < SNAP_RANGE) {
         const t = 1 - bestDist / SNAP_RANGE;          // 0(边缘) ~ 1(正中)
@@ -600,7 +822,7 @@
         if (rotating) {
           const flip = cameraSpherical.phi < Math.PI / 2 ? -1 : 1;  // theta 半球统一
           cameraSpherical.theta -= dx * 0.008 * flip;
-          cameraSpherical.phi   -= dy * 0.008;
+          cameraSpherical.phi -= dy * 0.008;
 
           // phi 吸附：0(PI) = XZ顶/底视图, PI/2 = 侧视图
           cameraSpherical.phi = snapAngle(cameraSpherical.phi, [0, Math.PI / 2, Math.PI]);
@@ -618,11 +840,11 @@
           const dist = camera.position.distanceTo(lookAtTarget);
           const forward = new THREE.Vector3().copy(lookAtTarget).sub(camera.position).normalize();
           const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
-          const up    = new THREE.Vector3().crossVectors(right, forward).normalize();
+          const up = new THREE.Vector3().crossVectors(right, forward).normalize();
           const factor = dist * 0.002;
           const offset = new THREE.Vector3()
             .addScaledVector(right, -dx * factor)
-            .addScaledVector(up,     dy * factor);
+            .addScaledVector(up, dy * factor);
           lookAtTarget.add(offset);
           camera.position.add(offset);
         }
@@ -718,4 +940,5 @@
     setupSocket();
   </script>
 </body>
+
 </html>
