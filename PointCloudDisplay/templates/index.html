@@ -78,6 +78,7 @@
     <div>数据: <span id="dataSource">-</span></div>
     <div>点数: <span id="count">0</span></div>
     <div>距离: <span id="camDist">-</span> m</div>
+    <div>视角: <span id="camPos">-</span></div>
   </div>
   <div id="canvas"></div>
 
@@ -613,6 +614,8 @@
       requestAnimationFrame(animate);
       renderer.render(scene, camera);
       document.getElementById('camDist').textContent = cameraSpherical.radius.toFixed(2);
+      const p = camera.position;
+      document.getElementById('camPos').textContent = `(${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`;
     }
 
     function updateScene(data) {
