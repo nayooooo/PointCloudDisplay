@@ -209,6 +209,7 @@
     <div>点数: <span id="count">0</span></div>
     <div>距离: <span id="camDist">-</span> m</div>
     <div>视角: <span id="camPos">-</span></div>
+    <div>中心: <span id="centerPos">-</span> <button id="resetCenter" style="font-size:11px;padding:1px 6px;border:1px solid #666;border-radius:3px;background:rgba(255,255,255,0.1);color:#ccc;cursor:pointer;">归零</button></div>
   </div>
   <div id="canvas"></div>
 
@@ -1013,6 +1014,8 @@
       document.getElementById('camDist').textContent = cameraSpherical.radius.toFixed(2);
       const p = camera.position;
       document.getElementById('camPos').textContent = `(${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`;
+      const c = lookAtTarget;
+      document.getElementById('centerPos').textContent = `(${c.x.toFixed(2)}, ${c.y.toFixed(2)}, ${c.z.toFixed(2)})`;
     }
 
     function updateScene(data) {
@@ -1072,6 +1075,14 @@
         });
       }
     }
+
+    document.getElementById('resetCenter').addEventListener('click', () => {
+      const offset = new THREE.Vector3().copy(lookAtTarget).multiplyScalar(-1);
+      camera.position.add(offset);
+      lookAtTarget.set(0, 0, 0);
+      camera.lookAt(lookAtTarget);
+      cameraSpherical.setFromVector3(camera.position);
+    });
 
     init();
     setupSocket();
