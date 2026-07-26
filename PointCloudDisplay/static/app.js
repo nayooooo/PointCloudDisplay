@@ -30,6 +30,7 @@ let showYZGrid = false;    // YZ 网格显示
 let showCluster = false;   // 聚类显示
 let clusterEps = 0.5;      // DBSCAN 邻域半径
 let clusterMinPts = 5;     // DBSCAN 最少点数
+let clusterColor = 0xff4444; // 聚类框颜色（与HTML color picker同步）
 let pointsObject = null;
 const pointsMaterial = new THREE.PointsMaterial({
   size: 0.05,
