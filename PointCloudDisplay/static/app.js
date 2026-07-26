@@ -975,3 +975,4 @@ document.getElementById('resetCenter').addEventListener('click', () => {
 });
 
 init();
+setupSocket();
