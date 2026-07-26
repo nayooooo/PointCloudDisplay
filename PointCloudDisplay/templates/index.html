@@ -168,6 +168,10 @@
     <label><input type="checkbox" id="showYGrid"> 显示 XY 网格</label>
     <label><input type="checkbox" id="showYZGrid"> 显示 YZ 网格</label>
     <div class="slider-wrap">
+      <div class="slider-label"><span>演示人数</span><span id="demoCountVal">1</span></div>
+      <input type="range" id="demoPersonCount" min="1" max="10" step="1" value="1">
+    </div>
+    <div class="slider-wrap">
       <div class="slider-label"><span>速度比例尺</span><span id="velocityScaleVal">2.0</span></div>
       <input type="range" id="velocityScale" min="0" max="10" step="0.25" value="2.0">
     </div>
@@ -268,6 +272,7 @@
     let demoInterval = null;
     let demoStarted = false;
     let demoTime = 0;
+    let demoPersonCount = 1;   // 演示人数
     let forceDemo = false;       // 用户手动强制演示模式
     let isRealData = false;      // 当前是否接收实时数据
 
@@ -352,75 +357,80 @@
 
     function generateMockData() {
       demoTime += 0.01;
-      const a = 2.5;
-      const b = 1.2;
-      const y0 = 3.5;
-      const z0 = 1.25 + 0.12 * Math.sin(demoTime * 2);  // 脚踩地面 + 走路起伏
       const t = demoTime;
+      const points = [];
+      const personBases = [];
 
-      function personPos(time) {
-        return {
-          x: a * Math.sin(time),
-          y: z0,                                        // 高度沿 Y 轴
-          z: y0 + b * Math.sin(time) * Math.cos(time),  // 8 字走在 XZ 地面
-        };
+      function getOrCreateBase(idx) {
+        if (!personBases[idx]) {
+          const r = idx === 0 ? 0 : 2 + Math.random() * 6;
+          const angle = Math.random() * Math.PI * 2;
+          personBases[idx] = {
+            cx: idx === 0 ? 0 : Math.cos(angle) * r,
+            cz: idx === 0 ? 3.5 : Math.sin(angle) * r + 3.5,
+            a: 2 + Math.random() * 2,
+            b: 0.8 + Math.random() * 1.2,
+            phase: Math.random() * Math.PI * 2,
+          };
+        }
+        return personBases[idx];
       }
 
-      const p0 = personPos(t);
-      const p1 = personPos(t + 0.01);
-      const paramSpeed = 0.01 / 0.05;
-      const baseVx = (p1.x - p0.x) / 0.01 * paramSpeed;
-      const baseVy = (p1.y - p0.y) / 0.01 * paramSpeed;
-      const baseVz = (p1.z - p0.z) / 0.01 * paramSpeed;
-
-      const points = [];
+      function personPos(idx, time) {
+        const b = getOrCreateBase(idx);
+        if (idx === 0) {
+          const z0 = 1.25 + 0.12 * Math.sin(time * 2);
+          return { x: b.a * Math.sin(time), y: z0, z: b.cz + b.b * Math.sin(time) * Math.cos(time) };
+        }
+        const w = time + b.phase;
+        const z0 = 1.25 + 0.1 * Math.sin(w * 2.5 + b.phase);
+        return { x: b.cx + b.a * Math.sin(w), y: z0, z: b.cz + b.b * Math.sin(w) * Math.cos(w) };
+      }
 
       function pushSpherical(x, y, z, vx, vy, vz, snr) {
-        const r = Math.sqrt(x * x + y * y + z * z);
-        const groundR = Math.sqrt(x * x + z * z);
-        const az = Math.atan2(z, x) * 180 / Math.PI;           // XZ 地面方位角
-        const el = Math.atan2(y, groundR) * 180 / Math.PI;     // 仰角（Y 轴高度）
+        const r = Math.sqrt(x*x + y*y + z*z);
+        const groundR = Math.sqrt(x*x + z*z);
+        const az = Math.atan2(z, x) * 180 / Math.PI;
+        const el = Math.atan2(y, groundR) * 180 / Math.PI;
         points.push({
-          range_or_x: r,
-          azimath_or_y: az,
-          elevation_or_z: el,
-          velocity_x: vx,
-          velocity_y: vy,
-          velocity_z: vz,
-          snr: snr,
+          range_or_x: r, azimath_or_y: az, elevation_or_z: el,
+          velocity_x: vx, velocity_y: vy, velocity_z: vz,
+          snr: Math.max(0, snr),
         });
       }
 
-      function addCluster(count, cx, cy, cz, sx, sy, sz, baseSnr) {
-        for (let i = 0; i < count; i++) {
-          const x = p0.x + cx + randn() * sx;
-          const y = Math.max(0.01, p0.y + cy + randn() * sy);   // Y 朝上，不穿地
-          const z = p0.z + cz + randn() * sz;
-          pushSpherical(
-            x, y, z,
-            baseVx + (Math.random() - 0.5) * 0.1,
-            baseVy + (Math.random() - 0.5) * 0.05,
-            baseVz + (Math.random() - 0.5) * 0.1,
-            Math.max(0, baseSnr + (Math.random() - 0.5) * 6),
-          );
+      const COUNT = demoPersonCount;
+      for (let pidx = 0; pidx < COUNT; pidx++) {
+        const p0 = personPos(pidx, t);
+        const p1 = personPos(pidx, t + 0.01);
+        const paramSpeed = 0.01 / 0.05;
+        const baseVx = (p1.x - p0.x) / 0.01 * paramSpeed;
+        const baseVy = (p1.y - p0.y) / 0.01 * paramSpeed;
+        const baseVz = (p1.z - p0.z) / 0.01 * paramSpeed;
+
+        function addCluster(count, cx, cy, cz, sx, sy, sz, baseSnr) {
+          for (let i = 0; i < count; i++) {
+            const x = p0.x + cx + randn() * sx;
+            const y = Math.max(0.01, p0.y + cy + randn() * sy);
+            const z = p0.z + cz + randn() * sz;
+            pushSpherical(x, y, z,
+              baseVx + (Math.random()-0.5)*0.1,
+              baseVy + (Math.random()-0.5)*0.05,
+              baseVz + (Math.random()-0.5)*0.1,
+              baseSnr + (Math.random()-0.5)*6);
+          }
         }
+
+        addCluster(18, 0, 0, 0,     0.22, 0.35, 0.15, 32);
+        addCluster(10, 0, 0.45, 0,  0.12, 0.14, 0.12, 28);
+        addCluster(8,  0.35, 0.05, 0,  0.08, 0.45, 0.08, 22);
+        addCluster(8, -0.35, 0.05, 0,  0.08, 0.45, 0.08, 22);
+        addCluster(8,  0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
+        addCluster(8, -0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
+        addCluster(12, 0, 0, 0,     0.9, 0.9, 0.9, 8);
       }
 
-      // 躯干
-      addCluster(18, 0, 0, 0, 0.22, 0.35, 0.15, 32);
-      // 头部
-      addCluster(10, 0, 0.45, 0, 0.12, 0.14, 0.12, 28);
-      // 双臂
-      addCluster(8, 0.35, 0.05, 0, 0.08, 0.45, 0.08, 22);
-      addCluster(8, -0.35, 0.05, 0, 0.08, 0.45, 0.08, 22);
-      // 双腿
-      addCluster(8, 0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
-      addCluster(8, -0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
-
-      // 杂点：集中在人体附近，SNR 较低
-      addCluster(12, 0, 0, 0, 0.9, 0.9, 0.9, 8);
-
-      return {Type: 0, Flag: 0, TotalLength: 0, Point: points};
+      return { Type: 0, Flag: 0, TotalLength: 0, Point: points };
     }
 
     function setupSocket() {
@@ -474,6 +484,13 @@
       showAxisLabels = e.target.checked;
       if (axisLabelsGroup) axisLabelsGroup.visible = showAxisLabels;
     });
+
+    document.getElementById('demoPersonCount').addEventListener('input', (e) => {
+      demoPersonCount = parseInt(e.target.value);
+      document.getElementById('demoCountVal').textContent = demoPersonCount;
+      if (demoStarted) { stopDemo(); startDemo(); }
+    });
+
     document.getElementById('velocityScale').addEventListener('input', (e) => {
       velocityScale = parseFloat(e.target.value);
       document.getElementById('velocityScaleVal').textContent = velocityScale.toFixed(2);
