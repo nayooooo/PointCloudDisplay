@@ -1,0 +1,3 @@
+recursive-include PointCloudDisplay/templates *
+recursive-include PointCloudDisplay/static *
+include PointCloudDisplay/*.py

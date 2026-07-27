@@ -14,3 +14,7 @@ dependencies = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["PointCloudDisplay"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"PointCloudDisplay/templates" = "PointCloudDisplay/templates"
+"PointCloudDisplay/static" = "PointCloudDisplay/static"
