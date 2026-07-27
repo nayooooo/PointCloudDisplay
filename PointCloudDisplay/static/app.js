@@ -720,12 +720,6 @@ function init() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   container.appendChild(renderer.domElement);
 
-  // WebGL 上下文丢失时触发清理（刷新/关闭最可靠钩子）
-  renderer.domElement.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();  // 暂挂上下文以便我们彻底 dispose
-    cleanup();
-  }, false);
-
   const ambient = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambient);
   const dir = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -1007,7 +1001,7 @@ document.getElementById('resetCenter').addEventListener('click', () => {
   cameraSpherical.setFromVector3(camera.position);
 });
 
-// 页面卸载时显式释放 WebGL + 网络资源
+// 页面卸载时释放 WebGL + 网络资源
 let cleaned = false;
 function cleanup() {
   if (cleaned) return;
@@ -1017,37 +1011,35 @@ function cleanup() {
   try { if (socket) { socket.disconnect(); socket = null; } } catch (_) {}
   try {
     if (renderer) {
-      renderer.forceContextLoss();            // 强制丢失WebGL上下文
+      renderer.forceContextLoss();
       renderer.dispose();
       const canvas = renderer.domElement;
       if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
       renderer = null;
     }
   } catch (_) {}
-  try { disposeScene(); } catch (_) {}
+  try {
+    if (scene) {
+      scene.traverse((obj) => {
+        try { if (obj.geometry) obj.geometry.dispose(); } catch (_) {}
+        try {
+          if (obj.material) {
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach(m => { try { if (m.map) m.map.dispose(); } catch (_) {}; try { m.dispose(); } catch (_) {} });
+            } else {
+              try { if (obj.material.map) obj.material.map.dispose(); } catch (_) {}
+              try { obj.material.dispose(); } catch (_) {}
+            }
+          }
+        } catch (_) {}
+      });
+    }
+  } catch (_) {}
   try { if (pointsMaterial.map) pointsMaterial.map.dispose(); } catch (_) {}
   try { pointsMaterial.dispose(); } catch (_) {}
 }
-
-function disposeScene() {
-  if (!scene) return;
-  scene.traverse((obj) => {
-    try { if (obj.geometry) obj.geometry.dispose(); } catch (_) {}
-    try {
-      if (obj.material) {
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach(m => { try { if (m.map) m.map.dispose(); } catch (_) {}; try { m.dispose(); } catch (_) {} });
-        } else {
-          try { if (obj.material.map) obj.material.map.dispose(); } catch (_) {}
-          try { obj.material.dispose(); } catch (_) {}
-        }
-      }
-    } catch (_) {}
-  });
-}
 window.addEventListener('beforeunload', cleanup);
 window.addEventListener('pagehide', cleanup);
-window.addEventListener('unload', cleanup);
 
 init();
 setupSocket();
