@@ -460,13 +460,13 @@ document.getElementById('modeToggleBtn').addEventListener('click', () => {
 let gridMainColor = '#3a5060';
 let gridSubColor = '#13293a';
 function rebuildGrid() {
-  if (gridObject) { scene.remove(gridObject); gridObject.dispose(); }
+  if (gridObject) { scene.remove(gridObject); disposeObject(gridObject); }
   const divs = Math.max(1, Math.round(40 / gridSpacing));
   gridObject = new THREE.GridHelper(40, divs, gridMainColor, gridSubColor);
   scene.add(gridObject);
 }
 function rebuildYGrid() {
-  if (yGridObject) { scene.remove(yGridObject); yGridObject.dispose(); }
+  if (yGridObject) { scene.remove(yGridObject); disposeObject(yGridObject); }
   const divs = Math.max(1, Math.round(40 / yGridSpacing));
   yGridObject = new THREE.GridHelper(40, divs, 0x4a6070, 0x2a3a45);
   yGridObject.rotation.x = Math.PI / 2;
@@ -474,7 +474,7 @@ function rebuildYGrid() {
   scene.add(yGridObject);
 }
 function rebuildYZGrid() {
-  if (yzGridObject) { scene.remove(yzGridObject); yzGridObject.dispose(); }
+  if (yzGridObject) { scene.remove(yzGridObject); disposeObject(yzGridObject); }
   const divs = Math.max(1, Math.round(40 / yzGridSpacing));
   yzGridObject = new THREE.GridHelper(40, divs, 0x604a70, 0x3a2a45);
   yzGridObject.rotation.z = Math.PI / 2;
@@ -539,7 +539,19 @@ document.getElementById('clusterEps').addEventListener('input', (e) => {
       if (showCluster && latestData) updateScene(latestData);
     });
 
-function setStatus(text) {
+// 通用 Three.js 对象递归 dispose（兼容 r128 无顶层 dispose 的类）
+function disposeObject(obj) {
+  obj.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      if (Array.isArray(child.material)) {
+        child.material.forEach(m => m.dispose());
+      } else {
+        child.material.dispose();
+      }
+    }
+  });
+}
   document.getElementById('status').textContent = text;
 }
 
@@ -879,7 +891,7 @@ function updateScene(data) {
   while (arrowsGroup.children.length) {
     const child = arrowsGroup.children[0];
     arrowsGroup.remove(child);
-    if (child.dispose) child.dispose();
+    disposeObject(child);
   }
 
   if (pts.length === 0) {
@@ -931,7 +943,7 @@ function updateScene(data) {
   while (clusterGroup.children.length) {
     const child = clusterGroup.children[0];
     clusterGroup.remove(child);
-    if (child.dispose) child.dispose();
+    disposeObject(child);
   }
   if (showCluster && pts.length > 0) {
     const result = dbscan(pts, clusterEps, clusterMinPts);
