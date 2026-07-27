@@ -145,6 +145,19 @@ function generateMockData() {
     });
   }
 
+  function addCluster(p0, bvx, bvy, bvz, count, cx, cy, cz, sx, sy, sz, baseSnr) {
+    for (let i = 0; i < count; i++) {
+      const x = p0.x + cx + randn() * sx;
+      const y = Math.max(0.01, p0.y + cy + randn() * sy);
+      const z = p0.z + cz + randn() * sz;
+      pushSpherical(x, y, z,
+        bvx + (Math.random()-0.5)*0.1,
+        bvy + (Math.random()-0.5)*0.05,
+        bvz + (Math.random()-0.5)*0.1,
+        baseSnr + (Math.random()-0.5)*6);
+    }
+  }
+
   const COUNT = demoPersonCount;
   for (let pidx = 0; pidx < COUNT; pidx++) {
     const p0 = personPos(pidx, t);
@@ -154,26 +167,13 @@ function generateMockData() {
     const baseVy = (p1.y - p0.y) / 0.01 * paramSpeed;
     const baseVz = (p1.z - p0.z) / 0.01 * paramSpeed;
 
-    function addCluster(count, cx, cy, cz, sx, sy, sz, baseSnr) {
-      for (let i = 0; i < count; i++) {
-        const x = p0.x + cx + randn() * sx;
-        const y = Math.max(0.01, p0.y + cy + randn() * sy);
-        const z = p0.z + cz + randn() * sz;
-        pushSpherical(x, y, z,
-          baseVx + (Math.random()-0.5)*0.1,
-          baseVy + (Math.random()-0.5)*0.05,
-          baseVz + (Math.random()-0.5)*0.1,
-          baseSnr + (Math.random()-0.5)*6);
-      }
-    }
-
-    addCluster(18, 0, 0, 0,     0.22, 0.35, 0.15, 32);
-    addCluster(10, 0, 0.45, 0,  0.12, 0.14, 0.12, 28);
-    addCluster(8,  0.35, 0.05, 0,  0.08, 0.45, 0.08, 22);
-    addCluster(8, -0.35, 0.05, 0,  0.08, 0.45, 0.08, 22);
-    addCluster(8,  0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
-    addCluster(8, -0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
-    addCluster(12, 0, 0, 0,     0.9, 0.9, 0.9, 8);
+    addCluster(p0, baseVx, baseVy, baseVz, 18, 0, 0, 0,     0.22, 0.35, 0.15, 32);
+    addCluster(p0, baseVx, baseVy, baseVz, 10, 0, 0.45, 0,  0.12, 0.14, 0.12, 28);
+    addCluster(p0, baseVx, baseVy, baseVz, 8,  0.35, 0.05, 0,  0.08, 0.45, 0.08, 22);
+    addCluster(p0, baseVx, baseVy, baseVz, 8, -0.35, 0.05, 0,  0.08, 0.45, 0.08, 22);
+    addCluster(p0, baseVx, baseVy, baseVz, 8,  0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
+    addCluster(p0, baseVx, baseVy, baseVz, 8, -0.15, -0.75, 0, 0.10, 0.50, 0.10, 18);
+    addCluster(p0, baseVx, baseVy, baseVz, 12, 0, 0, 0,     0.9, 0.9, 0.9, 8);
   }
 
   return { Type: 0, Flag: 0, TotalLength: 0, Point: points };
