@@ -460,13 +460,13 @@ document.getElementById('modeToggleBtn').addEventListener('click', () => {
 let gridMainColor = '#3a5060';
 let gridSubColor = '#13293a';
 function rebuildGrid() {
-  if (gridObject) scene.remove(gridObject);
+  if (gridObject) { scene.remove(gridObject); gridObject.dispose(); }
   const divs = Math.max(1, Math.round(40 / gridSpacing));
   gridObject = new THREE.GridHelper(40, divs, gridMainColor, gridSubColor);
   scene.add(gridObject);
 }
 function rebuildYGrid() {
-  if (yGridObject) scene.remove(yGridObject);
+  if (yGridObject) { scene.remove(yGridObject); yGridObject.dispose(); }
   const divs = Math.max(1, Math.round(40 / yGridSpacing));
   yGridObject = new THREE.GridHelper(40, divs, 0x4a6070, 0x2a3a45);
   yGridObject.rotation.x = Math.PI / 2;
@@ -474,7 +474,7 @@ function rebuildYGrid() {
   scene.add(yGridObject);
 }
 function rebuildYZGrid() {
-  if (yzGridObject) scene.remove(yzGridObject);
+  if (yzGridObject) { scene.remove(yzGridObject); yzGridObject.dispose(); }
   const divs = Math.max(1, Math.round(40 / yzGridSpacing));
   yzGridObject = new THREE.GridHelper(40, divs, 0x604a70, 0x3a2a45);
   yzGridObject.rotation.z = Math.PI / 2;
@@ -875,8 +875,12 @@ function updateScene(data) {
     updateModeUI();
   }
 
-  // 清除旧箭头
-  while (arrowsGroup.children.length) arrowsGroup.remove(arrowsGroup.children[0]);
+  // 清除旧箭头（递归 dispose 内部几何体和材质）
+  while (arrowsGroup.children.length) {
+    const child = arrowsGroup.children[0];
+    arrowsGroup.remove(child);
+    if (child.dispose) child.dispose();
+  }
 
   if (pts.length === 0) {
     if (pointsObject) {
@@ -924,7 +928,11 @@ function updateScene(data) {
   }
 
   // 聚类
-  while (clusterGroup.children.length) clusterGroup.remove(clusterGroup.children[0]);
+  while (clusterGroup.children.length) {
+    const child = clusterGroup.children[0];
+    clusterGroup.remove(child);
+    if (child.dispose) child.dispose();
+  }
   if (showCluster && pts.length > 0) {
     const result = dbscan(pts, clusterEps, clusterMinPts);
     // 过滤噪点：仅保留属于某个聚类的点
