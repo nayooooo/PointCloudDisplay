@@ -552,6 +552,7 @@ function disposeObject(obj) {
     }
   });
 }
+function setStatus(text) {
   document.getElementById('status').textContent = text;
 }
 
