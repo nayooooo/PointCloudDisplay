@@ -869,7 +869,10 @@ function onResize() {
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
+let animating = true;
+
 function animate() {
+  if (!animating) return;
   requestAnimationFrame(animate);
   renderer.render(scene, camera);
   document.getElementById('camDist').textContent = cameraSpherical.radius.toFixed(2);
@@ -999,29 +1002,45 @@ document.getElementById('resetCenter').addEventListener('click', () => {
 });
 
 // 页面卸载时显式释放 WebGL + 网络资源
+let cleaned = false;
 function cleanup() {
-  stopDemo();
-  if (socket) { socket.disconnect(); socket = null; }
-  // dispose 场景中所有对象
-  if (scene) {
-    scene.traverse((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) {
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
-        } else {
-          if (obj.material.map) obj.material.map.dispose();
-          obj.material.dispose();
-        }
-      }
-    });
-  }
-  if (renderer) { renderer.dispose(); renderer = null; }
-  if (pointsMaterial.map) pointsMaterial.map.dispose();
-  pointsMaterial.dispose();
+  if (cleaned) return;
+  cleaned = true;
+  animating = false;
+  try { stopDemo(); } catch (_) {}
+  try { if (socket) { socket.disconnect(); socket = null; } } catch (_) {}
+  try {
+    if (renderer) {
+      renderer.forceContextLoss();            // 强制丢失WebGL上下文
+      renderer.dispose();
+      const canvas = renderer.domElement;
+      if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
+      renderer = null;
+    }
+  } catch (_) {}
+  try {
+    if (scene) {
+      scene.traverse((obj) => {
+        try { if (obj.geometry) obj.geometry.dispose(); } catch (_) {}
+        try {
+          if (obj.material) {
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach(m => { try { if (m.map) m.map.dispose(); } catch (_) {}; try { m.dispose(); } catch (_) {} });
+            } else {
+              try { if (obj.material.map) obj.material.map.dispose(); } catch (_) {}
+              try { obj.material.dispose(); } catch (_) {}
+            }
+          }
+        } catch (_) {}
+      });
+    }
+  } catch (_) {}
+  try { if (pointsMaterial.map) pointsMaterial.map.dispose(); } catch (_) {}
+  try { pointsMaterial.dispose(); } catch (_) {}
 }
 window.addEventListener('beforeunload', cleanup);
 window.addEventListener('pagehide', cleanup);
+window.addEventListener('unload', cleanup);
 
 init();
 setupSocket();
