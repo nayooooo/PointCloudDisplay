@@ -998,5 +998,30 @@ document.getElementById('resetCenter').addEventListener('click', () => {
   cameraSpherical.setFromVector3(camera.position);
 });
 
+// 页面卸载时显式释放 WebGL + 网络资源
+function cleanup() {
+  stopDemo();
+  if (socket) { socket.disconnect(); socket = null; }
+  // dispose 场景中所有对象
+  if (scene) {
+    scene.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
+        } else {
+          if (obj.material.map) obj.material.map.dispose();
+          obj.material.dispose();
+        }
+      }
+    });
+  }
+  if (renderer) { renderer.dispose(); renderer = null; }
+  if (pointsMaterial.map) pointsMaterial.map.dispose();
+  pointsMaterial.dispose();
+}
+window.addEventListener('beforeunload', cleanup);
+window.addEventListener('pagehide', cleanup);
+
 init();
 setupSocket();
