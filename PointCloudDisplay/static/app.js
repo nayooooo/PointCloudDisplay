@@ -33,7 +33,7 @@ let clusterMinPts = 5;     // DBSCAN 最少点数
 let clusterColor = 0x0cac51; // 聚类框颜色 RGB(12,172,81)
 let pointsObject = null;
 const pointsMaterial = new THREE.PointsMaterial({
-  size: 0.05,
+  size: 0.1,
   vertexColors: true,
   sizeAttenuation: true,
 });
